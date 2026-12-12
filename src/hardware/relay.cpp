@@ -2,14 +2,14 @@
 #include "../config.h"
 
 void Relay::begin() {
-    pinMode(RELAY_PIN, OUTPUT);
-    digitalWrite(RELAY_PIN, LOW);
+    pinMode(config::RELAY_PIN, OUTPUT);
+    lock();  // fail-safe: always start locked
 }
 
 void Relay::unlock() {
-    digitalWrite(RELAY_PIN, HIGH);
+    digitalWrite(config::RELAY_PIN, HIGH);
 }
 
 void Relay::lock() {
-    digitalWrite(RELAY_PIN, LOW);
+    digitalWrite(config::RELAY_PIN, LOW);
 }

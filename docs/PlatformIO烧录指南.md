@@ -14,10 +14,10 @@
 3. 确认工程根目录中包含以下关键文件：
    - platformio.ini
    - src/main.cpp
-   - src/config.h
+   - src/config.h / src/config.cpp
    - src/hardware/
    - src/logic/
-   - src/PN532_support.cpp
+   - lib/PN532/（PN532 NFC 驱动，由 PlatformIO LDF 自动编译）
 
 ## 3. 配置说明
 
@@ -26,7 +26,7 @@
 - `platform = espressif32`
 - `board = esp32dev`
 - `framework = arduino`
-- 本地 PN532 头文件与源码路径
+- 本地 PN532 库位于 `lib/PN532/`，由库依赖查找器（LDF）自动发现并编译，无需手动配置头文件路径
 
 ## 4. 编译与上传
 
@@ -43,7 +43,7 @@ platformio run --target upload
 
 - 串口波特率建议使用 115200。
 - 通过串口监视器可以观察 NFC 识别、授权状态、门锁动作和门磁变化，以及 2 秒确认窗口的自动上锁流程。
-- 如果你需要更改授权卡片，请修改 [src/config.h](src/config.h) 中的授权 UID 配置。
+- 如果你需要更改授权卡片，请修改 [src/config.cpp](../src/config.cpp) 中的授权 UID 配置。
 
 ## 6. 常见问题
 

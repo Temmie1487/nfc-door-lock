@@ -1,8 +1,7 @@
-#ifndef __PN532_H__
-#define __PN532_H__
+#pragma once
 
 #include <Arduino.h>
-#include "PN532/PN532Interface.h"
+#include "PN532Interface.h"
 
 #define PN532_PREAMBLE 0x00
 #define PN532_STARTCODE1 0x00
@@ -11,11 +10,17 @@
 #define PN532_PN532TOHOST 0xD5
 #define PN532_POSTAMBLE 0x00
 
-#define PN532_TIMEOUT 0x01
-#define PN532_INVALID_FRAME 0x02
-#define PN532_NO_SPACE 0x03
-#define PN532_INVALID_ACK 0x04
+/** Error codes are NEGATIVE; success returns a non-negative payload length. */
+#define PN532_TIMEOUT (-1)
+#define PN532_INVALID_FRAME (-2)
+#define PN532_NO_SPACE (-3)
+#define PN532_INVALID_ACK (-4)
 #define PN532_ACK_WAIT_TIME 0x0A
+
+/** Command codes (see PN532 user manual) */
+#define PN532_COMMAND_GETFIRMWAREVERSION (0x02)
+#define PN532_COMMAND_SAMCONFIGURATION (0x14)
+#define PN532_COMMAND_INLISTPASSIVETARGET (0x4A)
 
 #define PN532_MIFARE_ISO14443A 0x00
 
@@ -30,5 +35,3 @@ public:
 private:
     PN532Interface &_interface;
 };
-
-#endif

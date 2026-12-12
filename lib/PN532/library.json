@@ -1,0 +1,8 @@
+{
+    "name": "PN532-HSU",
+    "version": "1.0.0",
+    "description": "Minimal PN532 NFC driver for HSU (High Speed UART) mode: SAM config, firmware version query and ISO14443A passive target UID reading.",
+    "keywords": "nfc, pn532, rfid, hsu, uart",
+    "frameworks": "arduino",
+    "platforms": "espressif32"
+}

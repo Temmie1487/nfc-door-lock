@@ -8,6 +8,7 @@ public:
     bool wasPressed();
 
 private:
-    bool _lastState = HIGH;
+    bool _rawState = HIGH;      // last sampled pin level
+    bool _stableState = HIGH;   // debounced level
     unsigned long _lastChangeTime = 0;
 };

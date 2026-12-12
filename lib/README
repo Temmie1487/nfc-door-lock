@@ -1,46 +1,22 @@
+This directory holds project-local libraries that PlatformIO compiles and
+links automatically (Library Dependency Finder scans #include directives).
 
-This directory is intended for project specific (private) libraries.
-PlatformIO will compile them to static libraries and link into executable file.
+Current contents:
 
-The source code of each library should be placed in an own separate directory
-("lib/your_library_name/[here are source files]").
-
-For example, see a structure of the following two libraries `Foo` and `Bar`:
-
-|--lib
-|  |
-|  |--Bar
-|  |  |--docs
-|  |  |--examples
-|  |  |--src
-|  |     |- Bar.c
-|  |     |- Bar.h
-|  |  |- library.json (optional, custom build options, etc) https://docs.platformio.org/page/librarymanager/config.html
-|  |
-|  |--Foo
-|  |  |- Foo.c
-|  |  |- Foo.h
-|  |
-|  |- README --> THIS FILE
+|- lib
+|  |-- PN532          Minimal PN532 NFC driver, HSU (UART) mode only
+|  |  |- PN532.h / PN532.cpp              Protocol layer (commands/frames)
+|  |  |- PN532Interface.h                 Transport abstraction
+|  |  |- PN532_HSU.h / PN532_HSU.cpp      HSU serial transport
+|  |  |- PN532_debug.h                    Debug macros (no-op)
+|  |  |- library.json                     Library metadata
 |
-|- platformio.ini
-|--src
-   |- main.c
+|- README
 
-and a contents of `src/main.c`:
-```
-#include <Foo.h>
-#include <Bar.h>
+Notes:
+- Application code should include via <PN532.h> / <PN532_HSU.h> (angle
+  brackets); LDF resolves them from this directory.
+- No manual -I build flags are needed for libraries placed here.
 
-int main (void)
-{
-  ...
-}
-
-```
-
-PlatformIO Library Dependency Finder will find automatically dependent
-libraries scanning project source files.
-
-More information about PlatformIO Library Dependency Finder
+More information about the Library Dependency Finder:
 - https://docs.platformio.org/page/librarymanager/ldf.html

@@ -1,15 +1,20 @@
 #pragma once
 
 #include <Arduino.h>
-#include "../../include/PN532_HSU/PN532_HSU.h"
-#include "../../include/PN532/PN532.h"
+#include <PN532_HSU.h>
+#include <PN532.h>
 
 class NfcReader {
 public:
     void begin();
     bool available() const;
+    /**
+     * Reads one ISO14443A target UID.
+     * @param uid output buffer, must be at least 10 bytes
+     * @param uidLength output: actual UID length (4, 7 or 10)
+     * @param timeoutMs polling timeout in milliseconds
+     */
     bool readUid(uint8_t* uid, uint8_t* uidLength, uint16_t timeoutMs);
-    bool isAuthorized(const uint8_t* uid, uint8_t uidLength) const;
 
 private:
     HardwareSerial _serial{2};

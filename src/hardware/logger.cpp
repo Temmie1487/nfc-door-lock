@@ -1,7 +1,8 @@
 #include "logger.h"
+#include "../config.h"
 
 void Logger::init() {
-    Serial.begin(115200);
+    Serial.begin(config::SERIAL_BAUD_RATE);
 }
 
 void Logger::print(const char* message) {

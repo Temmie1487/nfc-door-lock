@@ -23,9 +23,9 @@ git clone https://github.com/Temmie1487/nfc-door-lock.git
 cd nfc-door-lock
 ```
 
-2. 配置授权卡片UID（`src/config.h`）：
+2. 配置授权卡片UID（`src/config.cpp`）：
 ```cpp
-static const NFCCard authorizedCards[] = {
+const NFCCard authorizedCards[] = {
     {{0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, 4},  // 替换为你的卡片UID
 };
 ```
@@ -67,26 +67,36 @@ platformio run --target upload
 nfc-door-lock/
 ├── docs/                      # 文档
 │   ├── 硬件接线指南.md
+│   ├── 项目介绍.md
 │   └── PlatformIO烧录指南.md
-├── include/                   # PN532库文件
-│   ├── PN532/
-│   └── PN532_HSU/
+├── lib/                       # 项目本地库（LDF 自动编译）
+│   └── PN532/                 # PN532 NFC 驱动（HSU 模式）
 ├── src/
-│   ├── main.cpp              # 主程序入口
-│   ├── config.h              # 配置（引脚/延时/授权卡）
-│   ├── hardware/             # 硬件抽象层
+│   ├── main.cpp              # 主程序入口（仅做硬件调度）
+│   ├── config.h / config.cpp # 配置（纯 C++ 常量 + 授权卡表）
+│   ├── hardware/             # 硬件抽象层（依赖 Arduino）
 │   │   ├── nfc.cpp/h         # NFC读取模块
 │   │   ├── relay.cpp/h       # 继电器控制
 │   │   ├── button.cpp/h      # 按钮检测
 │   │   ├── door_sensor.cpp/h # 门磁传感器
 │   │   └── logger.cpp/h      # 日志输出
-│   └── logic/                # 业务逻辑层
-│       ├── door_lock_state.cpp/h  # 门锁状态机
-│       └── access_control.cpp/h   # 授权控制
+│   └── logic/                # 业务逻辑层（纯 C++，可在电脑上测试）
+│       ├── door_lock_state.cpp/h  # 门锁状态机（时间与阈值由外部注入）
+│       └── access_control.cpp/h   # 授权控制（卡表由外部注入）
+├── test/
+│   └── desktop/              # 逻辑层单元测试（本机 g++ 运行，无需硬件）
+│       ├── test_logic.cpp
+│       └── run_tests.sh
 ├── platformio.ini            # PlatformIO配置
 ├── README.md
 └── LICENSE                   # Apache 2.0
 ```
+
+### 分层约定
+
+- `logic/` 不包含 `Arduino.h`，时间与阈值均由调用方传入，因此能脱离硬件编译和测试。
+- `hardware/` 负责所有 GPIO、串口和 Arduino API 调用。
+- `main.cpp` 只做调度：读取输入 → 交给逻辑层判断 → 驱动继电器。
 
 ## 系统工作流程
 
@@ -95,32 +105,66 @@ nfc-door-lock/
 2. 检测输入：
    - NFC刷卡 → 验证UID → 授权成功则开锁
    - 按钮按下 → 直接开锁
-3. 解锁后状态监测：
-   - 门被打开 → 等待关门
-   - 门关闭保持2秒 → 确认关门 → 自动上锁
-   - 10秒内无操作 → 安全超时 → 自动上锁
+3. 解锁后状态监测（状态机）：
+   - Unlocked → 门被打开 → DoorOpened → 等待关门
+   - DoorOpened → 门关闭 → DoorClosedConfirm（保持2秒确认）
+   - DoorClosedConfirm → 确认关门 → Locking → 继电器断电上锁
+   - 解锁后10秒内门始终未打开 → 安全超时 → 自动上锁
+   - 关门确认期间门再次弹开 → 回到 DoorOpened 重新等待
 ```
 
 ## 配置说明
 
-所有配置集中在 `src/config.h`：
+引脚与时间参数定义在 `src/config.h`（`config` 命名空间下的 `constexpr` 常量，不含 Arduino 依赖），授权卡片列表定义在 `src/config.cpp`：
 
 ```cpp
+namespace config {
+
 // 引脚定义
-#define RELAY_PIN     13
-#define BUTTON_PIN    4
-#define MAGNET_PIN    27
-#define PN532_RX_PIN  18
-#define PN532_TX_PIN  19
+constexpr uint8_t RELAY_PIN = 13;
+constexpr uint8_t BUTTON_PIN = 4;
+constexpr uint8_t MAGNET_PIN = 27;
+constexpr uint8_t PN532_RX_PIN = 18;
+constexpr uint8_t PN532_TX_PIN = 19;
 
 // 时间参数（毫秒）
-#define DOOR_CLOSE_CONFIRM_MS   2000  // 关门确认时间
-#define SAFE_TIMEOUT_MS         10000 // 安全超时
-#define BUTTON_DEBOUNCE_MS      50    // 按钮消抖
-#define DOOR_DEBOUNCE_MS        100   // 门磁消抖
-#define NFC_COOLDOWN_MS         2000  // NFC读取冷却时间
-#define NFC_READ_TIMEOUT_MS     100   // NFC读取超时
+constexpr uint32_t DOOR_CLOSE_CONFIRM_MS = 2000;   // 关门确认时间
+constexpr uint32_t SAFE_TIMEOUT_MS = 10000;        // 安全超时
+constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;        // 按钮消抖
+constexpr uint32_t DOOR_DEBOUNCE_MS = 100;         // 门磁消抖
+constexpr uint32_t NFC_COOLDOWN_MS = 2000;         // 读卡成功后的冷却时间
+constexpr uint32_t NFC_RETRY_MS = 200;             // 无卡时的轮询间隔
+constexpr uint32_t NFC_READ_TIMEOUT_MS = 100;      // NFC读取超时
+
+}  // namespace config
 ```
+
+授权卡表支持 4 / 7 / 10 字节 UID（`MAX_UID_LENGTH = 10`）：
+
+```cpp
+const NFCCard authorizedCards[] = {
+    {{0x71, 0xA1, 0x2A, 0x6D}, 4},                          // 4 字节卡
+    {{0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}, 7},        // 7 字节卡
+};
+```
+
+## 单元测试
+
+逻辑层（状态机 + 授权判定）不依赖 Arduino，可以在电脑上直接编译运行测试，无需硬件、无需联网：
+
+```bash
+bash test/desktop/run_tests.sh
+```
+
+只需要本机有 `g++`（或设置 `CXX` 指向其他编译器）。测试以 `-Wall -Wextra -Werror` 编译，覆盖：
+
+- 完整开锁流程：开锁 → 开门 → 关门 → 确认 2 秒 → 自动上锁
+- 门在确认期间反复弹开时，计时重新开始
+- 门始终未打开时的 10 秒安全超时（含边界值）
+- 门开着时不会因超时而误上锁
+- 重复刷卡/按键重置安全超时
+- 32 位 `millis()` 回绕（约 49.7 天）后计时依然正确
+- 4 / 7 / 10 字节 UID 授权，以及空指针、长度不符、空卡表等异常输入
 
 ## 常见问题
 
@@ -131,7 +175,7 @@ nfc-door-lock/
 
 ### 授权失败
 - 通过串口日志获取卡片UID
-- 更新`config.h`中的授权卡片列表
+- 更新`config.cpp`中的授权卡片列表
 
 ### 继电器动作异常
 - 检查继电器模块极性
@@ -145,6 +189,7 @@ nfc-door-lock/
 ## 文档
 
 - [硬件接线指南](docs/硬件接线指南.md) - 详细接线说明
+- [项目介绍](docs/项目介绍.md) - 系统设计与技术细节
 - [PlatformIO烧录指南](docs/PlatformIO烧录指南.md) - 编译烧录步骤
 
 ## 许可证
@@ -176,9 +221,9 @@ git clone https://github.com/Temmie1487/nfc-door-lock.git
 cd nfc-door-lock
 ```
 
-2. Configure authorized card UIDs (`src/config.h`):
+2. Configure authorized card UIDs (`src/config.cpp`):
 ```cpp
-static const NFCCard authorizedCards[] = {
+const NFCCard authorizedCards[] = {
     {{0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, 4},  // Replace with your card UID
 };
 ```
@@ -220,26 +265,37 @@ For detailed wiring instructions, see [Hardware Wiring Guide](docs/硬件接线�
 nfc-door-lock/
 ├── docs/                      # Documentation
 │   ├── 硬件接线指南.md
+│   ├── 项目介绍.md
 │   └── PlatformIO烧录指南.md
-├── include/                   # PN532 library
-│   ├── PN532/
-│   └── PN532_HSU/
+├── lib/                       # Project-local library (auto-built by LDF)
+│   └── PN532/                 # PN532 NFC driver (HSU mode)
 ├── src/
-│   ├── main.cpp              # Main entry point
-│   ├── config.h              # Config (pins/timing/authorized cards)
-│   ├── hardware/             # Hardware abstraction layer
+│   ├── main.cpp              # Entry point (hardware orchestration only)
+│   ├── config.h / config.cpp # Config (plain C++ constants + card table)
+│   ├── hardware/             # Hardware abstraction layer (Arduino-dependent)
 │   │   ├── nfc.cpp/h         # NFC reader module
 │   │   ├── relay.cpp/h       # Relay control
 │   │   ├── button.cpp/h      # Button detection
 │   │   ├── door_sensor.cpp/h # Door sensor
 │   │   └── logger.cpp/h      # Serial logging
-│   └── logic/                # Business logic layer
-│       ├── door_lock_state.cpp/h  # Door lock state machine
-│       └── access_control.cpp/h   # Access control
+│   └── logic/                # Business logic (pure C++, desktop-testable)
+│       ├── door_lock_state.cpp/h  # State machine (time/thresholds injected)
+│       └── access_control.cpp/h   # Access control (card table injected)
+├── test/
+│   └── desktop/              # Logic unit tests (host g++, no hardware needed)
+│       ├── test_logic.cpp
+│       └── run_tests.sh
 ├── platformio.ini            # PlatformIO config
 ├── README.md
 └── LICENSE                   # Apache 2.0
 ```
+
+### Layering rules
+
+- `logic/` never includes `Arduino.h`; timestamps and thresholds come from the
+  caller, so it compiles and runs on a desktop compiler.
+- `hardware/` owns every GPIO, serial and Arduino API call.
+- `main.cpp` only orchestrates: read inputs → ask the logic layer → drive the relay.
 
 ### System Workflow
 
@@ -248,32 +304,69 @@ nfc-door-lock/
 2. Input detection:
    - NFC card swipe → Verify UID → Unlock if authorized
    - Button press → Direct unlock
-3. Post-unlock monitoring:
-   - Door opened → Wait for door to close
-   - Door closed for 2 seconds → Confirm closed → Auto-lock
-   - No action for 10 seconds → Safety timeout → Auto-lock
+3. Post-unlock monitoring (state machine):
+   - Unlocked → door opened → DoorOpened → wait for close
+   - DoorOpened → door closed → DoorClosedConfirm (2s confirmation)
+   - DoorClosedConfirm → close confirmed → Locking → relay de-energized, locked
+   - Door never opened within 10s → safety timeout → auto-lock
+   - Door reopens during confirmation → back to DoorOpened
 ```
 
 ### Configuration
 
-All configurations are in `src/config.h`:
+Pin and timing values live in `src/config.h` as `constexpr` constants inside the
+`config` namespace (no Arduino dependency); the authorized card list lives in `src/config.cpp`:
 
 ```cpp
+namespace config {
+
 // Pin definitions
-#define RELAY_PIN     13
-#define BUTTON_PIN    4
-#define MAGNET_PIN    27
-#define PN532_RX_PIN  18
-#define PN532_TX_PIN  19
+constexpr uint8_t RELAY_PIN = 13;
+constexpr uint8_t BUTTON_PIN = 4;
+constexpr uint8_t MAGNET_PIN = 27;
+constexpr uint8_t PN532_RX_PIN = 18;
+constexpr uint8_t PN532_TX_PIN = 19;
 
 // Timing parameters (milliseconds)
-#define DOOR_CLOSE_CONFIRM_MS   2000  // Door close confirmation time
-#define SAFE_TIMEOUT_MS         10000 // Safety timeout
-#define BUTTON_DEBOUNCE_MS      50    // Button debounce
-#define DOOR_DEBOUNCE_MS        100   // Door sensor debounce
-#define NFC_COOLDOWN_MS         2000  // NFC read cooldown
-#define NFC_READ_TIMEOUT_MS     100   // NFC read timeout
+constexpr uint32_t DOOR_CLOSE_CONFIRM_MS = 2000;   // Door close confirmation time
+constexpr uint32_t SAFE_TIMEOUT_MS = 10000;        // Safety timeout
+constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;        // Button debounce
+constexpr uint32_t DOOR_DEBOUNCE_MS = 100;         // Door sensor debounce
+constexpr uint32_t NFC_COOLDOWN_MS = 2000;         // Cooldown after a successful read
+constexpr uint32_t NFC_RETRY_MS = 200;             // Poll interval while no card present
+constexpr uint32_t NFC_READ_TIMEOUT_MS = 100;      // NFC read timeout
+
+}  // namespace config
 ```
+
+The card table accepts 4 / 7 / 10-byte UIDs (`MAX_UID_LENGTH = 10`):
+
+```cpp
+const NFCCard authorizedCards[] = {
+    {{0x71, 0xA1, 0x2A, 0x6D}, 4},                          // 4-byte card
+    {{0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}, 7},        // 7-byte card
+};
+```
+
+### Unit Tests
+
+The logic layer (state machine + access control) has no Arduino dependency, so it
+can be compiled and tested on a desktop — no hardware, no network required:
+
+```bash
+bash test/desktop/run_tests.sh
+```
+
+Only a host `g++` is needed (or point `CXX` at another compiler). Tests build with
+`-Wall -Wextra -Werror` and cover:
+
+- Full cycle: unlock → door opens → door closes → 2s confirmation → auto-lock
+- Close-confirmation timer restarting when the door bounces open again
+- 10s safety timeout when the door is never opened (including boundary values)
+- No spurious lock while the door is standing open
+- Re-swiping / re-pressing resets the safety timeout
+- Correct timing across the 32-bit `millis()` wraparound (~49.7 days)
+- 4 / 7 / 10-byte UID authorization plus null pointers, length mismatches and empty tables
 
 ### Troubleshooting
 
@@ -284,7 +377,7 @@ All configurations are in `src/config.h`:
 
 #### Authorization failed
 - Get card UID from serial logs
-- Update authorized card list in `config.h`
+- Update authorized card list in `config.cpp`
 
 #### Relay malfunction
 - Check relay module polarity
@@ -298,6 +391,7 @@ All configurations are in `src/config.h`:
 ### Documentation
 
 - [Hardware Wiring Guide](docs/硬件接线指南.md) - Detailed wiring instructions
+- [Project Introduction](docs/项目介绍.md) - System design and technical details
 - [PlatformIO Upload Guide](docs/PlatformIO烧录指南.md) - Build and upload steps
 
 ### License

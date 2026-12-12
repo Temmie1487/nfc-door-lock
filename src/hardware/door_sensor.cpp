@@ -2,22 +2,24 @@
 #include "../config.h"
 
 void DoorSensor::begin() {
-    pinMode(MAGNET_PIN, INPUT_PULLUP);
-    _lastState = digitalRead(MAGNET_PIN);
+    pinMode(config::MAGNET_PIN, INPUT_PULLUP);
+    _rawState = digitalRead(config::MAGNET_PIN);
+    _stableState = _rawState;
     _lastChangeTime = millis();
 }
 
 bool DoorSensor::isClosed() {
-    bool currentState = (digitalRead(MAGNET_PIN) == HIGH);
+    const bool raw = digitalRead(config::MAGNET_PIN);
+    const uint32_t now = millis();
 
-    if (currentState != _lastState) {
-        _lastChangeTime = millis();
+    if (raw != _rawState) {
+        _rawState = raw;
+        _lastChangeTime = now;
     }
 
-    if ((millis() - _lastChangeTime) < DOOR_DEBOUNCE_MS) {
-        return _lastState;
+    if ((now - _lastChangeTime) >= config::DOOR_DEBOUNCE_MS) {
+        _stableState = raw;
     }
 
-    _lastState = currentState;
-    return currentState;
+    return _stableState;  // HIGH = closed, LOW = open
 }

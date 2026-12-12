@@ -1,11 +1,45 @@
+This directory holds the project's tests.
 
-This directory is intended for PlatformIO Test Runner and project tests.
+|- test
+|  |- desktop/                  Logic-layer unit tests (host compiler)
+|  |  |- test_logic.cpp         Test cases for the state machine + access control
+|  |  |- run_tests.sh           Build & run script (g++/clang++, no hardware)
+|  |- README
 
-Unit Testing is a software testing method by which individual units of
-source code, sets of one or more MCU program modules together with associated
-control data, usage procedures, and operating procedures, are tested to
-determine whether they are fit for use. Unit testing finds problems early
-in the development cycle.
+Running the desktop tests
+-------------------------
+
+    bash test/desktop/run_tests.sh
+
+Requirements: a host C++ compiler (g++ by default; override with CXX=...).
+No hardware, no network access and no PlatformIO platform download needed.
+
+The script compiles src/logic/*.cpp plus src/config.cpp together with the test
+file using -std=c++11 -Wall -Wextra -Werror, then runs the resulting binary.
+Build output goes to .pio/desktop-tests/ (already ignored by git). Exit code is
+0 when every check passes, 1 otherwise.
+
+Why this works: src/logic never includes Arduino.h. The state machine receives
+timestamps and timing thresholds from its caller, and AccessControl receives the
+card table, so both can be driven by a simulated clock on a desktop.
+
+What is covered
+---------------
+- Full unlock cycle: unlock -> door opens -> closes -> 2s confirm -> auto-lock
+- Close-confirmation timer restarting when the door bounces open again
+- Safety timeout when the door is never opened (including exact boundaries)
+- No spurious lock while the door stands open
+- Re-arming (second swipe / button press) restarting the safety timeout
+- Idle/Locking states being inert until reset()
+- Timing across the 32-bit millis() wraparound (~49.7 days)
+- UID authorization for 4/7/10-byte cards, plus null pointers, length
+  mismatches, oversized lengths, empty and malformed card tables
+
+PlatformIO Unit Testing
+-----------------------
+`pio test` targets tests that run on the device itself (env-based, needs a
+connected board and the Unity framework). The desktop tests above are separate
+and do not use that runner.
 
 More information about PlatformIO Unit Testing:
 - https://docs.platformio.org/en/latest/advanced/unit-testing/index.html
