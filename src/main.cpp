@@ -125,6 +125,7 @@ void setup() {
 }
 
 void loop() {
+    nfc.service(millis());
     handleButton();
     handleNfc();
     handleLockState();
