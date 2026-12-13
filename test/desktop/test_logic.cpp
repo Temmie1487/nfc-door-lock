@@ -32,14 +32,14 @@ void check(bool condition, const char* what) {
     }
 }
 
-const DoorLockState::Timings kTimings{2000, 10000};
+const DoorLockState::Timings kTimings{2000, 10000, 60000};
 
 // ---- State machine ---------------------------------------------------------
 
 void test_initial_state() {
     beginCase("initial state is Idle and locked");
     DoorLockState m;
-    m.begin(kTimings, 0);
+    m.begin(kTimings);
     check(m.state() == DoorLockState::State::Idle, "state == Idle");
     check(!m.isUnlocked(), "relay must not be energized");
     check(!m.lockRequested(), "no lock request yet");
@@ -48,7 +48,7 @@ void test_initial_state() {
 void test_unlock_then_open_then_close() {
     beginCase("unlock -> door opens -> door closes -> auto lock");
     DoorLockState m;
-    m.begin(kTimings, 0);
+    m.begin(kTimings);
 
     m.triggerUnlock(1000);
     check(m.state() == DoorLockState::State::Unlocked, "armed");
@@ -78,7 +78,7 @@ void test_unlock_then_open_then_close() {
 void test_door_reopens_during_confirmation() {
     beginCase("door bouncing open restarts the close confirmation");
     DoorLockState m;
-    m.begin(kTimings, 0);
+    m.begin(kTimings);
     m.triggerUnlock(0);
     m.update(false, 100);   // opened
     m.update(true, 1000);   // closed -> confirming
@@ -96,7 +96,7 @@ void test_door_reopens_during_confirmation() {
 void test_safety_timeout_when_door_never_opens() {
     beginCase("safety timeout locks when the door is never opened");
     DoorLockState m;
-    m.begin(kTimings, 0);
+    m.begin(kTimings);
     m.triggerUnlock(500);
     m.update(true, 10499);
     check(!m.lockRequested(), "not yet at 9999ms");
@@ -107,18 +107,72 @@ void test_safety_timeout_when_door_never_opens() {
 void test_open_door_is_not_subject_to_safety_timeout() {
     beginCase("an opened door waits for a real close, not the safety timeout");
     DoorLockState m;
-    m.begin(kTimings, 0);
+    m.begin(kTimings);
     m.triggerUnlock(0);
     m.update(false, 100);       // door opened early
-    m.update(false, 60000);     // still open long after the timeout
+    m.update(false, 59999);     // far past the 10s safety timeout, under the 60s cap
     check(m.state() == DoorLockState::State::DoorOpened, "stays DoorOpened");
     check(m.isUnlocked(), "must not lock while someone is in the doorway");
+    check(!m.openTimedOut(), "no forced-lock flag before the cap");
+}
+
+void test_open_door_hard_cap() {
+    beginCase("a door held open is force-locked at the 60s cap");
+    DoorLockState m;
+    m.begin(kTimings);
+    m.triggerUnlock(0);
+    m.update(false, 100);       // opened
+    m.update(false, 59999);     // 59999ms energized: not yet
+    check(!m.lockRequested(), "cap not reached at 59999ms");
+    m.update(false, 60000);     // exactly 60000ms
+    check(m.lockRequested(), "forced lock at the cap boundary");
+    check(m.openTimedOut(), "forced-lock flag is set");
+    check(!m.isUnlocked(), "relay must drop");
+
+    // After the caller resets, the machine is Idle: a later close does not
+    // re-arm anything; a new swipe/button press is required.
+    m.reset();
+    check(!m.openTimedOut(), "reset clears the flag");
+    m.update(true, 61000);
+    check(m.state() == DoorLockState::State::Idle, "stays Idle after forced lock");
+}
+
+void test_rearm_clears_open_timeout_flag() {
+    beginCase("re-arming after a forced lock starts a fresh cycle");
+    DoorLockState m;
+    m.begin(kTimings);
+    m.triggerUnlock(0);
+    m.update(false, 100);
+    m.update(false, 60000);     // forced lock
+    check(m.openTimedOut(), "flag set by the cap");
+    m.reset();
+
+    m.triggerUnlock(70000);     // new swipe
+    check(!m.openTimedOut(), "re-arm clears the stale flag");
+    m.update(false, 70100);     // opened again
+    m.update(false, 129999);    // 59999ms since the new arm
+    check(!m.lockRequested(), "fresh cycle uses the new start time");
+    m.update(false, 130000);    // 60000ms since the new arm
+    check(m.lockRequested() && m.openTimedOut(), "cap applies to the new cycle");
+}
+
+void test_open_cap_across_millis_wraparound() {
+    beginCase("the open-door cap survives the millis() wraparound");
+    DoorLockState m;
+    m.begin(kTimings);
+    const uint32_t nearMax = 0xFFFFFFFFu - 5000u;
+    m.triggerUnlock(nearMax);
+    m.update(false, nearMax + 10u);      // opened
+    m.update(false, nearMax + 59999u);   // wraps past zero, under the cap
+    check(!m.lockRequested(), "cap not reached across the wrap");
+    m.update(false, nearMax + 60000u);
+    check(m.lockRequested() && m.openTimedOut(), "cap works across the wrap");
 }
 
 void test_rearm_restarts_safety_timeout() {
     beginCase("re-arming while unlocked restarts the safety timeout");
     DoorLockState m;
-    m.begin(kTimings, 0);
+    m.begin(kTimings);
     m.triggerUnlock(0);
     m.triggerUnlock(9000);      // second swipe / button press
     m.update(true, 15000);      // 6000ms since re-arm
@@ -130,7 +184,7 @@ void test_rearm_restarts_safety_timeout() {
 void test_idle_and_locking_are_inert() {
     beginCase("Idle ignores updates; Locking waits for reset()");
     DoorLockState m;
-    m.begin(kTimings, 0);
+    m.begin(kTimings);
     m.update(false, 100);
     m.update(true, 999999);
     check(m.state() == DoorLockState::State::Idle, "Idle is inert");
@@ -146,7 +200,7 @@ void test_idle_and_locking_are_inert() {
 void test_millis_wraparound() {
     beginCase("timing survives the 32-bit millis() wraparound");
     DoorLockState m;
-    m.begin(kTimings, 0);
+    m.begin(kTimings);
 
     const uint32_t nearMax = 0xFFFFFFFFu - 5000u;
     m.triggerUnlock(nearMax);
@@ -226,6 +280,9 @@ int main() {
     test_door_reopens_during_confirmation();
     test_safety_timeout_when_door_never_opens();
     test_open_door_is_not_subject_to_safety_timeout();
+    test_open_door_hard_cap();
+    test_rearm_clears_open_timeout_flag();
+    test_open_cap_across_millis_wraparound();
     test_rearm_restarts_safety_timeout();
     test_idle_and_locking_are_inert();
     test_millis_wraparound();

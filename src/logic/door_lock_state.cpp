@@ -1,7 +1,6 @@
 #include "door_lock_state.h"
 
-void DoorLockState::begin(const Timings& timings, uint32_t nowMs) {
-    (void)nowMs;  // timestamps only matter once a cycle is armed
+void DoorLockState::begin(const Timings& timings) {
     _timings = timings;
     reset();
 }
@@ -12,6 +11,7 @@ void DoorLockState::triggerUnlock(uint32_t nowMs) {
     _state = State::Unlocked;
     _unlockStartTime = nowMs;
     _doorClosedStartTime = 0;
+    _openTimedOut = false;
 }
 
 void DoorLockState::update(bool doorIsClosed, uint32_t nowMs) {
@@ -28,6 +28,11 @@ void DoorLockState::update(bool doorIsClosed, uint32_t nowMs) {
         if (doorIsClosed) {
             _doorClosedStartTime = nowMs;
             _state = State::DoorClosedConfirm;
+        } else if ((nowMs - _unlockStartTime) >= _timings.maxDoorOpenMs) {
+            // Hard cap on total energized time: a door held open (or a sensor
+            // stuck reading "open") must not keep the relay on forever.
+            _openTimedOut = true;
+            _state = State::Locking;
         }
         break;
 
@@ -51,4 +56,5 @@ void DoorLockState::reset() {
     _state = State::Idle;
     _unlockStartTime = 0;
     _doorClosedStartTime = 0;
+    _openTimedOut = false;
 }

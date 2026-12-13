@@ -77,13 +77,18 @@ void handleNfc() {
 }
 
 void handleLockState() {
-    if (!lockState.isUnlocked()) {
+    // Guard on state(), not isUnlocked(): Locking is not "unlocked", and the
+    // lock action must still run even if it is ever deferred to a later loop.
+    if (lockState.state() == DoorLockState::State::Idle) {
         return;
     }
 
     lockState.update(doorSensor.isClosed(), millis());
 
     if (lockState.lockRequested()) {
+        if (lockState.openTimedOut()) {
+            Logger::println("[WARN] Door open over 60s, forced lock.");
+        }
         Logger::println("[ACTION] === LOCK === Relay OFF (LOW)");
         relay.lock();
         lockState.reset();
@@ -109,8 +114,9 @@ void setup() {
     const DoorLockState::Timings timings{
         config::DOOR_CLOSE_CONFIRM_MS,
         config::SAFE_TIMEOUT_MS,
+        config::MAX_DOOR_OPEN_MS,
     };
-    lockState.begin(timings, millis());
+    lockState.begin(timings);
 
     Logger::println("[INIT] GPIO configured.");
     Logger::printf("[INIT] Door sensor: %s\n", doorSensor.isClosed() ? "CLOSED" : "OPEN");

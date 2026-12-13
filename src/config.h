@@ -23,6 +23,7 @@ constexpr uint8_t PN532_TX_PIN = 19;  // ESP32 TX -> PN532 RXD (UART2)
 // ---- Timing parameters (milliseconds) -------------------------------------
 constexpr uint32_t DOOR_CLOSE_CONFIRM_MS = 2000;  // door must stay closed this long before locking
 constexpr uint32_t SAFE_TIMEOUT_MS = 10000;       // max unlocked time if the door never opens
+constexpr uint32_t MAX_DOOR_OPEN_MS = 60000;      // max energized time while the door stays open
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;
 constexpr uint32_t DOOR_DEBOUNCE_MS = 100;
 constexpr uint32_t NFC_COOLDOWN_MS = 2000;        // min interval between two successful card reads
