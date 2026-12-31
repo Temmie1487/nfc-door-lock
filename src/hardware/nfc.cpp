@@ -60,6 +60,9 @@ void NfcReader::service(uint32_t nowMs) {
     // Healthy: drive the non-blocking poll state machine.
     switch (_poll.phase()) {
     case NfcPollLogic::Phase::Idle:
+    case NfcPollLogic::Phase::Cooldown:
+        // A Cooldown that has elapsed rolls straight into Idle inside tick()
+        // and reports "poll now", so both phases share this branch.
         if (_poll.tick(nowMs)) {
             // Starts the transaction; waits for the ACK only (<=10ms).
             if (_nfc.startReadPassiveTargetID(PN532_MIFARE_ISO14443A)) {
@@ -92,9 +95,7 @@ void NfcReader::service(uint32_t nowMs) {
         break;
     }
 
-    case NfcPollLogic::Phase::Cooldown:
     default:
-        _poll.tick(nowMs);
         break;
     }
 }

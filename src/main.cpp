@@ -63,13 +63,18 @@ void handleNfc() {
 }
 
 void handleLockState() {
+    // Sample the sensor on every loop so its debounce window keeps tracking
+    // the real door state even while Idle. Otherwise a stale level could be
+    // reported for up to DOOR_DEBOUNCE_MS right after an unlock.
+    const bool doorClosed = doorSensor.isClosed();
+
     // Guard on state(), not isUnlocked(): Locking is not "unlocked", and the
     // lock action must still run even if it is ever deferred to a later loop.
     if (lockState.state() == DoorLockState::State::Idle) {
         return;
     }
 
-    lockState.update(doorSensor.isClosed(), millis());
+    lockState.update(doorClosed, millis());
 
     if (lockState.lockRequested()) {
         if (lockState.openTimedOut()) {

@@ -28,9 +28,12 @@ What is covered
 - Full unlock cycle: unlock -> door opens -> closes -> 2s confirm -> auto-lock
 - Close-confirmation timer restarting when the door bounces open again
 - Safety timeout when the door is never opened (including exact boundaries)
-- No spurious lock while the door stands open
+- No spurious lock while the door stands open, but a forced lock at the 60s
+  open-door cap (boundaries and millis() wraparound included)
 - Re-arming (second swipe / button press) restarting the safety timeout
 - Idle/Locking states being inert until reset()
+- Non-blocking poll phases: retry interval, 120ms response budget, cooldown,
+  failed sends and stray results outside WaitResponse
 - Timing across the 32-bit millis() wraparound (~49.7 days)
 - UID authorization for 4/7/10-byte cards, plus null pointers, length
   mismatches, oversized lengths, empty and malformed card tables
