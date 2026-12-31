@@ -222,7 +222,7 @@ void test_millis_wraparound() {
 
 // ---- NFC poll phase machine ------------------------------------------------
 
-const NfcPollLogic::Timings kPollTimings{200, 120, 2000};
+const NfcPollLogic::Timings kPollTimings{200, 120, 2000, 5};
 
 void test_poll_waits_for_retry_interval() {
     beginCase("a poll starts only after the retry interval");
@@ -290,10 +290,90 @@ void test_poll_send_failure_retries_later() {
     NfcPollLogic p;
     p.begin(kPollTimings, 0);
     check(p.tick(200), "poll due");
-    p.sendFailed(200);
+    check(!p.sendFailed(200), "a single failure is not a lost link");
     check(p.phase() == NfcPollLogic::Phase::Idle, "stays Idle");
     check(!p.tick(399), "no immediate retry");
     check(p.tick(400), "retries after the interval");
+}
+
+void test_poll_consecutive_failures_mark_link_lost() {
+    beginCase("consecutive un-ACKed polls are reported as a lost link");
+    NfcPollLogic p;
+    p.begin(kPollTimings, 0);
+    uint32_t t = 200;
+    bool lost = false;
+    for (uint16_t i = 1; i <= kPollTimings.sendFailureLimit; ++i) {
+        check(p.tick(t), "poll due on every retry");
+        lost = p.sendFailed(t);
+        check(p.consecutiveSendFailures() == i, "failure streak counts up");
+        if (i < kPollTimings.sendFailureLimit) {
+            check(!lost, "still below the limit: link not lost yet");
+        }
+        t += 200;
+    }
+    check(lost, "link reported lost at the threshold");
+    // Further failures keep reporting lost (caller already demoted it).
+    check(p.tick(t), "still polling");
+    check(p.sendFailed(t), "stays lost past the threshold");
+}
+
+void test_poll_started_clears_failure_streak() {
+    beginCase("one acknowledged poll clears the failure streak");
+    NfcPollLogic p;
+    p.begin(kPollTimings, 0);
+    uint32_t t = 200;
+    for (int i = 0; i < 4; ++i) {
+        p.tick(t);
+        check(!p.sendFailed(t), "under the limit");
+        t += 200;
+    }
+    check(p.consecutiveSendFailures() == 4, "four failures recorded");
+
+    check(p.tick(t), "poll due");
+    p.started(t);
+    check(p.consecutiveSendFailures() == 0, "streak reset by a success");
+    p.pollResult(-1, t + 50);  // no card: back to Idle, not a send failure
+    t += 250;                  // retry interval restarts at the no-card result
+    check(p.consecutiveSendFailures() == 0, "a no-card result keeps the streak at 0");
+
+    // A fresh streak starts from zero: the next 4 failures are not enough.
+    for (int i = 0; i < 4; ++i) {
+        check(p.tick(t), "poll due in the fresh streak");
+        check(!p.sendFailed(t), "fresh streak stays under the limit");
+        t += 200;
+    }
+    check(p.tick(t), "poll due for the fifth failure");
+    check(p.sendFailed(t), "fifth failure in the fresh streak is lost");
+}
+
+void test_poll_begin_resets_failure_streak() {
+    beginCase("re-initialising the poll logic clears a stale failure streak");
+    NfcPollLogic p;
+    p.begin(kPollTimings, 0);
+    uint32_t t = 200;
+    for (int i = 0; i < 5; ++i) {
+        p.tick(t);
+        p.sendFailed(t);
+        t += 200;
+    }
+    check(p.consecutiveSendFailures() == 5, "streak reached the limit");
+    p.begin(kPollTimings, t);
+    check(p.consecutiveSendFailures() == 0, "begin clears the streak");
+    check(p.phase() == NfcPollLogic::Phase::Idle, "back to Idle");
+    check(!p.tick(t + 100), "retry interval restarts from begin");
+}
+
+void test_poll_zero_limit_disables_link_loss() {
+    beginCase("a zero failure limit never reports a lost link");
+    const NfcPollLogic::Timings noLoss{200, 120, 2000, 0};
+    NfcPollLogic p;
+    p.begin(noLoss, 0);
+    uint32_t t = 200;
+    for (int i = 0; i < 50; ++i) {
+        p.tick(t);
+        check(!p.sendFailed(t), "no link-loss reports when disabled");
+        t += 200;
+    }
 }
 
 void test_poll_results_ignored_outside_wait() {
@@ -392,6 +472,10 @@ int main() {
     test_poll_no_card_retries_after_interval();
     test_poll_response_budget();
     test_poll_send_failure_retries_later();
+    test_poll_consecutive_failures_mark_link_lost();
+    test_poll_started_clears_failure_streak();
+    test_poll_begin_resets_failure_streak();
+    test_poll_zero_limit_disables_link_loss();
     test_poll_results_ignored_outside_wait();
     test_poll_across_millis_wraparound();
     test_authorized_cards();

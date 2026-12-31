@@ -2,18 +2,26 @@
 #include "../config.h"
 #include "logger.h"
 
+namespace {
+
+NfcPollLogic::Timings pollTimings() {
+    return NfcPollLogic::Timings{
+        config::NFC_RETRY_MS,
+        config::NFC_RESPONSE_BUDGET_MS,
+        config::NFC_COOLDOWN_MS,
+        config::NFC_LOST_THRESHOLD,
+    };
+}
+
+}  // namespace
+
 void NfcReader::begin() {
     if (!_serialStarted) {
         _serial.begin(115200, SERIAL_8N1, config::PN532_RX_PIN, config::PN532_TX_PIN);
         _serialStarted = true;
     }
 
-    const NfcPollLogic::Timings timings{
-        config::NFC_RETRY_MS,
-        config::NFC_RESPONSE_BUDGET_MS,
-        config::NFC_COOLDOWN_MS,
-    };
-    _poll.begin(timings, millis());
+    _poll.begin(pollTimings(), millis());
 
     _lastInitAttemptMs = millis();
     _available = tryInit();
@@ -47,12 +55,7 @@ void NfcReader::service(uint32_t nowMs) {
         _available = tryInit();
         if (_available) {
             Logger::println("[INIT] PN532 recovered. Card reading resumed.");
-            const NfcPollLogic::Timings timings{
-                config::NFC_RETRY_MS,
-                config::NFC_RESPONSE_BUDGET_MS,
-                config::NFC_COOLDOWN_MS,
-            };
-            _poll.begin(timings, nowMs);
+            _poll.begin(pollTimings(), nowMs);
         }
         return;
     }
@@ -67,8 +70,15 @@ void NfcReader::service(uint32_t nowMs) {
             // Starts the transaction; waits for the ACK only (<=10ms).
             if (_nfc.startReadPassiveTargetID(PN532_MIFARE_ISO14443A)) {
                 _poll.started(nowMs);
-            } else {
-                _poll.sendFailed(nowMs);
+            } else if (_poll.sendFailed(nowMs)) {
+                // Repeated un-ACKed polls mean the module stopped talking
+                // (unplugged, browned out, wedged). Demote it so the 5s
+                // re-init path above takes over and can bring it back.
+                _available = false;
+                _failureLogged = false;
+                _lastInitAttemptMs = nowMs;
+                _hsu.drain();
+                Logger::println("[ERROR] PN532 lost (no ACK). Retrying every 5s; button unlock still works.");
             }
         }
         break;

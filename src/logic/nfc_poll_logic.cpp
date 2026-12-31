@@ -6,6 +6,7 @@ void NfcPollLogic::begin(const Timings& timings, uint32_t nowMs) {
     _lastAttemptMs = nowMs;
     _txnStartMs = 0;
     _cooldownStartMs = 0;
+    _consecutiveSendFailures = 0;
 }
 
 bool NfcPollLogic::tick(uint32_t nowMs) {
@@ -35,11 +36,17 @@ bool NfcPollLogic::tick(uint32_t nowMs) {
 void NfcPollLogic::started(uint32_t nowMs) {
     _phase = Phase::WaitResponse;
     _txnStartMs = nowMs;
+    _consecutiveSendFailures = 0;
 }
 
-void NfcPollLogic::sendFailed(uint32_t nowMs) {
+bool NfcPollLogic::sendFailed(uint32_t nowMs) {
     _phase = Phase::Idle;
     _lastAttemptMs = nowMs;
+    if (_consecutiveSendFailures < 0xFFFFu) {
+        ++_consecutiveSendFailures;
+    }
+    return _timings.sendFailureLimit > 0 &&
+           _consecutiveSendFailures >= _timings.sendFailureLimit;
 }
 
 void NfcPollLogic::pollResult(int8_t result, uint32_t nowMs) {

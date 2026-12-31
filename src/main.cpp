@@ -112,6 +112,14 @@ void setup() {
     Logger::println("[INIT] GPIO configured.");
     Logger::printf("[INIT] Door sensor: %s\n", doorSensor.isClosed() ? "CLOSED" : "OPEN");
     Logger::printf("[INIT] Authorized cards: %u\n", (unsigned)NUM_AUTHORIZED_CARDS);
+
+    // Subscribe the Arduino loop task to the hardware task watchdog
+    // (CONFIG_ESP_TASK_WDT_TIMEOUT_S = 5, panic on timeout). The core
+    // resets the timer once per loop(); a hung loop() therefore reboots
+    // the board instead of leaving the lock frozen mid-state. Worst-case
+    // single pass is ~1s (PN532 firmware probe timeout), well inside 5s.
+    enableLoopWDT();
+    Logger::println("[INIT] Loop watchdog enabled (5s).");
     Logger::println("[INIT] System ready.");
 }
 

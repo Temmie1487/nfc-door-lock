@@ -31,6 +31,7 @@ constexpr uint32_t NFC_RETRY_MS = 200;            // poll interval while no card
 constexpr uint32_t NFC_READ_TIMEOUT_MS = 100;     // single card polling timeout
 constexpr uint32_t NFC_INIT_RETRY_MS = 5000;      // re-init interval when PN532 is absent
 constexpr uint32_t NFC_RESPONSE_BUDGET_MS = 120;  // max wait for one poll response frame
+constexpr uint16_t NFC_LOST_THRESHOLD = 5;        // un-ACKed polls in a row before PN532 is "lost" (~1s)
 
 // ---- Serial logging -------------------------------------------------------
 constexpr uint32_t SERIAL_BAUD_RATE = 115200;

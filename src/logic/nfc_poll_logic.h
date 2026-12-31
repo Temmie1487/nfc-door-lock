@@ -26,6 +26,7 @@ public:
         uint32_t retryIntervalMs;   // gap between polls when no card is seen
         uint32_t responseBudgetMs;  // max wait for one response frame
         uint32_t cooldownMs;        // pause after a successful read
+        uint16_t sendFailureLimit;  // consecutive un-ACKed polls before "link lost"
     };
 
     void begin(const Timings& timings, uint32_t nowMs);
@@ -38,8 +39,16 @@ public:
     /** The poll command was sent (ACK received): Idle -> WaitResponse. */
     void started(uint32_t nowMs);
 
-    /** The poll command was not acknowledged: stays Idle, retry timer restarts. */
-    void sendFailed(uint32_t nowMs);
+    /**
+     * The poll command was not acknowledged: stays Idle, retry timer restarts.
+     * @return true once sendFailureLimit consecutive failures were seen, i.e.
+     *         the PN532 stopped talking (unplugged, browned out, wedged).
+     *         A successful started() clears the streak.
+     */
+    bool sendFailed(uint32_t nowMs);
+
+    /** How many polls in a row went un-ACKed (0 right after a success). */
+    uint16_t consecutiveSendFailures() const { return _consecutiveSendFailures; }
 
     /**
      * Reports a poll result while in WaitResponse:
@@ -57,8 +66,9 @@ public:
 
 private:
     Phase _phase = Phase::Idle;
-    Timings _timings{0, 0, 0};
+    Timings _timings{0, 0, 0, 0};
     uint32_t _lastAttemptMs = 0;
     uint32_t _txnStartMs = 0;
     uint32_t _cooldownStartMs = 0;
+    uint16_t _consecutiveSendFailures = 0;
 };
