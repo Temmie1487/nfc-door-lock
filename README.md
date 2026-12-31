@@ -45,6 +45,9 @@ platformio run --target upload
 - ✅ 门磁传感器检测
 - ✅ 自动上锁（门关闭后2秒确认）
 - ✅ 安全超时（10秒未操作自动上锁）
+- ✅ 开门硬上限（门持续打开超过60秒强制落锁）
+- ✅ 非阻塞读卡（轮询不阻塞主循环，按钮随时响应）
+- ✅ PN532模块掉线后每5秒自动重试初始化
 - ✅ 信号消抖处理
 
 ## 硬件接线
@@ -82,6 +85,7 @@ nfc-door-lock/
 │   │   └── logger.cpp/h      # 日志输出
 │   └── logic/                # 业务逻辑层（纯 C++，可在电脑上测试）
 │       ├── door_lock_state.cpp/h  # 门锁状态机（时间与阈值由外部注入）
+│       ├── nfc_poll_logic.cpp/h   # 非阻塞轮询的相位机（纯逻辑）
 │       └── access_control.cpp/h   # 授权控制（卡表由外部注入）
 ├── test/
 │   └── desktop/              # 逻辑层单元测试（本机 g++ 运行，无需硬件）
@@ -110,8 +114,11 @@ nfc-door-lock/
    - DoorOpened → 门关闭 → DoorClosedConfirm（保持2秒确认）
    - DoorClosedConfirm → 确认关门 → Locking → 继电器断电上锁
    - 解锁后10秒内门始终未打开 → 安全超时 → 自动上锁
+   - 门持续打开超过60秒 → 强制落锁并打印警告日志
    - 关门确认期间门再次弹开 → 回到 DoorOpened 重新等待
 ```
+
+读卡全程非阻塞：每 200ms 发起一次轮询请求，120ms 内未收到响应即放弃本次事务并清空串口残留，成功读到卡后进入 2 秒冷却。PN532 未就绪时每 5 秒重试一次初始化，模块插回后自动恢复。
 
 ## 配置说明
 
@@ -130,11 +137,14 @@ constexpr uint8_t PN532_TX_PIN = 19;
 // 时间参数（毫秒）
 constexpr uint32_t DOOR_CLOSE_CONFIRM_MS = 2000;   // 关门确认时间
 constexpr uint32_t SAFE_TIMEOUT_MS = 10000;        // 安全超时
+constexpr uint32_t MAX_DOOR_OPEN_MS = 60000;       // 开门硬上限（超时强制落锁）
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;        // 按钮消抖
 constexpr uint32_t DOOR_DEBOUNCE_MS = 100;         // 门磁消抖
 constexpr uint32_t NFC_COOLDOWN_MS = 2000;         // 读卡成功后的冷却时间
 constexpr uint32_t NFC_RETRY_MS = 200;             // 无卡时的轮询间隔
-constexpr uint32_t NFC_READ_TIMEOUT_MS = 100;      // NFC读取超时
+constexpr uint32_t NFC_READ_TIMEOUT_MS = 100;      // 阻塞读卡接口的超时（退路接口）
+constexpr uint32_t NFC_INIT_RETRY_MS = 5000;       // PN532 未就绪时的重试间隔
+constexpr uint32_t NFC_RESPONSE_BUDGET_MS = 120;   // 单次轮询等待响应的预算
 
 }  // namespace config
 ```
@@ -161,8 +171,9 @@ bash test/desktop/run_tests.sh
 - 完整开锁流程：开锁 → 开门 → 关门 → 确认 2 秒 → 自动上锁
 - 门在确认期间反复弹开时，计时重新开始
 - 门始终未打开时的 10 秒安全超时（含边界值）
-- 门开着时不会因超时而误上锁
+- 门开着时不受 10 秒超时影响，但超过 60 秒会被强制落锁（含边界值与回绕场景）
 - 重复刷卡/按键重置安全超时
+- 非阻塞轮询相位推进：重试间隔、120ms 响应预算、冷却、发送失败重试
 - 32 位 `millis()` 回绕（约 49.7 天）后计时依然正确
 - 4 / 7 / 10 字节 UID 授权，以及空指针、长度不符、空卡表等异常输入
 
@@ -243,6 +254,9 @@ platformio run --target upload
 - ✅ Door sensor monitoring
 - ✅ Auto-lock after door close (2-second confirmation)
 - ✅ Safety timeout (10-second auto-lock)
+- ✅ Hard cap on open-door time (forced lock after 60 seconds)
+- ✅ Non-blocking card polling (button stays responsive)
+- ✅ Automatic PN532 re-initialization every 5 seconds after a disconnect
 - ✅ Signal debouncing
 
 ### Hardware Wiring
@@ -280,6 +294,7 @@ nfc-door-lock/
 │   │   └── logger.cpp/h      # Serial logging
 │   └── logic/                # Business logic (pure C++, desktop-testable)
 │       ├── door_lock_state.cpp/h  # State machine (time/thresholds injected)
+│       ├── nfc_poll_logic.cpp/h   # Non-blocking poll phase machine (pure logic)
 │       └── access_control.cpp/h   # Access control (card table injected)
 ├── test/
 │   └── desktop/              # Logic unit tests (host g++, no hardware needed)
@@ -309,8 +324,14 @@ nfc-door-lock/
    - DoorOpened → door closed → DoorClosedConfirm (2s confirmation)
    - DoorClosedConfirm → close confirmed → Locking → relay de-energized, locked
    - Door never opened within 10s → safety timeout → auto-lock
+   - Door stays open beyond 60s → forced lock with a warning in the log
    - Door reopens during confirmation → back to DoorOpened
 ```
+
+Card polling never blocks the loop: a poll is issued every 200ms, abandoned
+after a 120ms response budget (stale serial bytes are drained), and followed by
+a 2-second cooldown after a successful read. If the PN532 is not ready, the init
+sequence is retried every 5 seconds so the module recovers without a reset.
 
 ### Configuration
 
@@ -330,11 +351,14 @@ constexpr uint8_t PN532_TX_PIN = 19;
 // Timing parameters (milliseconds)
 constexpr uint32_t DOOR_CLOSE_CONFIRM_MS = 2000;   // Door close confirmation time
 constexpr uint32_t SAFE_TIMEOUT_MS = 10000;        // Safety timeout
+constexpr uint32_t MAX_DOOR_OPEN_MS = 60000;       // Hard cap while the door stays open
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;        // Button debounce
 constexpr uint32_t DOOR_DEBOUNCE_MS = 100;         // Door sensor debounce
 constexpr uint32_t NFC_COOLDOWN_MS = 2000;         // Cooldown after a successful read
 constexpr uint32_t NFC_RETRY_MS = 200;             // Poll interval while no card present
-constexpr uint32_t NFC_READ_TIMEOUT_MS = 100;      // NFC read timeout
+constexpr uint32_t NFC_READ_TIMEOUT_MS = 100;      // Timeout for the blocking fallback read
+constexpr uint32_t NFC_INIT_RETRY_MS = 5000;       // Re-init interval when PN532 is absent
+constexpr uint32_t NFC_RESPONSE_BUDGET_MS = 120;   // Max wait for one poll response
 
 }  // namespace config
 ```
@@ -363,8 +387,9 @@ Only a host `g++` is needed (or point `CXX` at another compiler). Tests build wi
 - Full cycle: unlock → door opens → door closes → 2s confirmation → auto-lock
 - Close-confirmation timer restarting when the door bounces open again
 - 10s safety timeout when the door is never opened (including boundary values)
-- No spurious lock while the door is standing open
+- No spurious lock while the door is standing open, but a forced lock at the 60s cap (boundaries and wraparound included)
 - Re-swiping / re-pressing resets the safety timeout
+- Non-blocking poll phases: retry interval, 120ms response budget, cooldown, failed sends
 - Correct timing across the 32-bit `millis()` wraparound (~49.7 days)
 - 4 / 7 / 10-byte UID authorization plus null pointers, length mismatches and empty tables
 
