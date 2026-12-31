@@ -453,6 +453,53 @@ void test_firmware_whitelist_is_wired() {
           "first configured card is accepted");
 }
 
+void test_valid_uid_lengths() {
+    beginCase("only 4/7/10 byte UID lengths are legal");
+    check(isValidUidLength(4), "4 is valid");
+    check(isValidUidLength(7), "7 is valid");
+    check(isValidUidLength(10), "10 is valid");
+    check(!isValidUidLength(0), "0 is invalid");
+    check(!isValidUidLength(1), "1 is invalid");
+    check(!isValidUidLength(3), "3 is invalid");
+    check(!isValidUidLength(5), "5 is invalid");
+    check(isValidUidLength(MAX_UID_LENGTH), "MAX_UID_LENGTH (10) is a legal size");
+    check(!isValidUidLength(MAX_UID_LENGTH + 1), "oversized is invalid");
+}
+
+void test_inspect_card_table() {
+    beginCase("card table self-check counts valid and malformed entries");
+    const CardTableReport allGood = inspectCardTable(kCards, kCardCount);
+    check(allGood.total == 3, "total counts every entry");
+    check(allGood.valid == 3, "well-formed table reports 3 valid");
+    check(allGood.invalid == 0, "well-formed table reports 0 invalid");
+
+    const NFCCard malformed[] = {
+        {{0x71, 0xA1, 0x2A, 0x6D}, 4},
+        {{0x71, 0xA1, 0x2A, 0x6D}, 5},          // not a legal ISO14443A size
+        {{0x71, 0xA1, 0x2A, 0x6D}, MAX_UID_LENGTH + 5},  // longer than the buffer
+    };
+    const CardTableReport mixed = inspectCardTable(malformed, 3);
+    check(mixed.total == 3, "total still counts every entry");
+    check(mixed.valid == 1, "only the legal entry counts as valid");
+    check(mixed.invalid == 2, "both malformed entries are reported");
+
+    const CardTableReport none = inspectCardTable(nullptr, 4);
+    check(none.total == 0, "null table reports zero total");
+    check(none.valid == 0, "null table reports zero valid");
+    check(none.invalid == 0, "null table reports zero invalid");
+
+    const CardTableReport empty = inspectCardTable(kCards, 0);
+    check(empty.total == 0, "empty table reports zero total");
+}
+
+void test_invalid_uid_length_never_matches() {
+    beginCase("a UID length that is not 4/7/10 is never matched");
+    AccessControl ac(kCards, kCardCount);
+    const uint8_t six[] = {0x71, 0xA1, 0x2A, 0x6D, 0x00, 0x00};
+    check(!ac.isAuthorized(six, 6), "6-byte UID rejected even with matching prefix");
+    check(!ac.isAuthorized(six, 5), "5-byte UID rejected");
+}
+
 }  // namespace
 
 int main() {
@@ -482,6 +529,9 @@ int main() {
     test_rejected_cards();
     test_empty_and_malformed_tables();
     test_firmware_whitelist_is_wired();
+    test_valid_uid_lengths();
+    test_inspect_card_table();
+    test_invalid_uid_length_never_matches();
 
     std::printf("\n%d checks, %d failures\n", g_checks, g_failures);
     if (g_failures == 0) {

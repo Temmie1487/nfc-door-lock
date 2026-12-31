@@ -111,7 +111,27 @@ void setup() {
 
     Logger::println("[INIT] GPIO configured.");
     Logger::printf("[INIT] Door sensor: %s\n", doorSensor.isClosed() ? "CLOSED" : "OPEN");
-    Logger::printf("[INIT] Authorized cards: %u\n", (unsigned)NUM_AUTHORIZED_CARDS);
+
+    // Startup self-check of the card whitelist: a typo in config.cpp (a length
+    // that is not 4/7/10, or an empty table) otherwise fails silently and the
+    // lock simply never opens for that card.
+    const CardTableReport report = inspectCardTable(authorizedCards, NUM_AUTHORIZED_CARDS);
+    if (report.total == 0) {
+        Logger::println("[WARN] Card whitelist is EMPTY. No card will unlock the door.");
+    }
+    Logger::printf("[INIT] Authorized cards: %u (valid %u, ignored %u)\n",
+                   (unsigned)report.total,
+                   (unsigned)report.valid,
+                   (unsigned)report.invalid);
+    if (report.invalid > 0) {
+        for (size_t i = 0; i < NUM_AUTHORIZED_CARDS; ++i) {
+            if (!isValidUidLength(authorizedCards[i].length)) {
+                Logger::printf("[WARN] Card #%u has invalid UID length %u (must be 4, 7 or 10). Entry ignored.\n",
+                               (unsigned)i,
+                               (unsigned)authorizedCards[i].length);
+            }
+        }
+    }
 
     // Subscribe the Arduino loop task to the hardware task watchdog
     // (CONFIG_ESP_TASK_WDT_TIMEOUT_S = 5, panic on timeout). The core
