@@ -30,6 +30,7 @@ constexpr uint32_t NFC_COOLDOWN_MS = 2000;        // min interval between two su
 constexpr uint32_t NFC_RETRY_MS = 200;            // poll interval while no card is present
 constexpr uint32_t NFC_READ_TIMEOUT_MS = 100;     // single card polling timeout
 constexpr uint32_t NFC_INIT_RETRY_MS = 5000;      // re-init interval when PN532 is absent
+constexpr uint32_t NFC_RESPONSE_BUDGET_MS = 120;  // max wait for one poll response frame
 
 // ---- Serial logging -------------------------------------------------------
 constexpr uint32_t SERIAL_BAUD_RATE = 115200;

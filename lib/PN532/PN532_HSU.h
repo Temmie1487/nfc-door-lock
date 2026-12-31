@@ -15,6 +15,11 @@ public:
     int8_t writeCommand(const uint8_t *header, uint8_t hlen, const uint8_t *body = 0, uint8_t blen = 0) override;
     int16_t readResponse(uint8_t buf[], uint8_t len, uint16_t timeout) override;
 
+    /** Bytes currently waiting in the UART RX buffer (non-blocking). */
+    int available() override;
+    /** Discard any pending RX bytes (call after aborting a transaction). */
+    void drain() override;
+
 private:
     HardwareSerial *_serial;
     uint8_t command;

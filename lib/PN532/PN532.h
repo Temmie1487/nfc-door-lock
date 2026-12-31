@@ -32,6 +32,16 @@ public:
     bool SAMConfig();
     bool readPassiveTargetID(uint8_t cardbaudrate, uint8_t *uid, uint8_t *uidLength, uint16_t timeout = 1000);
 
+    /**
+     * Non-blocking card read, split into two phases:
+     * startReadPassiveTargetID() sends InListPassiveTarget (waits only for the
+     * ACK, <= PN532_ACK_WAIT_TIME ms); pollReadPassiveTargetID() then checks
+     * for the response without blocking. The caller owns the overall budget.
+     */
+    bool startReadPassiveTargetID(uint8_t cardbaudrate);
+    /** @return 1 = UID ready, 0 = keep waiting, -1 = no card / bad frame. */
+    int8_t pollReadPassiveTargetID(uint8_t *uid, uint8_t *uidLength);
+
 private:
     PN532Interface &_interface;
 };

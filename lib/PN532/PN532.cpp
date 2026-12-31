@@ -93,3 +93,50 @@ bool PN532::readPassiveTargetID(uint8_t cardbaudrate, uint8_t *uid, uint8_t *uid
 
     return true;
 }
+
+bool PN532::startReadPassiveTargetID(uint8_t cardbaudrate) {
+    uint8_t command[] = {
+        PN532_COMMAND_INLISTPASSIVETARGET,
+        0x01,          // max 1 card
+        cardbaudrate
+    };
+    // writeCommand drains stale RX bytes first and waits only for the ACK
+    // (<= PN532_ACK_WAIT_TIME ms). The data frame arrives later and is
+    // collected by pollReadPassiveTargetID().
+    return _interface.writeCommand(command, sizeof(command)) >= 0;
+}
+
+int8_t PN532::pollReadPassiveTargetID(uint8_t *uid, uint8_t *uidLength) {
+    // Smallest possible response frame: preamble(3) + LEN/LCS(2) + TFI/cmd(2).
+    // At 115200 baud a full frame bursts in within ~4ms, so once the header is
+    // buffered the rest follows almost immediately.
+    if (_interface.available() < 7) {
+        return 0;   // nothing (or not enough) buffered yet: keep waiting
+    }
+
+    uint8_t response[48];
+    // timeout=1: bytes are already buffered; if the tail is still in flight,
+    // receive() returns TIMEOUT and we simply retry on the next poll.
+    int16_t status = _interface.readResponse(response, sizeof(response), 1);
+    if (status == PN532_TIMEOUT) {
+        return 0;   // partial frame: try again next poll
+    }
+    if (status < 0) {
+        return -1;  // invalid frame / no space: caller should drain and retry
+    }
+
+    if (response[0] != 1) {
+        return -1;  // RF poll finished with zero targets: no card
+    }
+
+    uint8_t uidLen = response[5];
+    if (uidLen == 0 || uidLen > 10) {
+        return -1;
+    }
+
+    *uidLength = uidLen;
+    for (uint8_t i = 0; i < uidLen; i++) {
+        uid[i] = response[6 + i];
+    }
+    return 1;
+}

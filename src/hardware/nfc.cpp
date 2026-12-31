@@ -7,6 +7,14 @@ void NfcReader::begin() {
         _serial.begin(115200, SERIAL_8N1, config::PN532_RX_PIN, config::PN532_TX_PIN);
         _serialStarted = true;
     }
+
+    const NfcPollLogic::Timings timings{
+        config::NFC_RETRY_MS,
+        config::NFC_RESPONSE_BUDGET_MS,
+        config::NFC_COOLDOWN_MS,
+    };
+    _poll.begin(timings, millis());
+
     _lastInitAttemptMs = millis();
     _available = tryInit();
 }
@@ -31,21 +39,81 @@ bool NfcReader::tryInit() {
 }
 
 void NfcReader::service(uint32_t nowMs) {
-    if (_available) {
+    if (!_available) {
+        if ((nowMs - _lastInitAttemptMs) < config::NFC_INIT_RETRY_MS) {
+            return;
+        }
+        _lastInitAttemptMs = nowMs;
+        _available = tryInit();
+        if (_available) {
+            Logger::println("[INIT] PN532 recovered. Card reading resumed.");
+            const NfcPollLogic::Timings timings{
+                config::NFC_RETRY_MS,
+                config::NFC_RESPONSE_BUDGET_MS,
+                config::NFC_COOLDOWN_MS,
+            };
+            _poll.begin(timings, nowMs);
+        }
         return;
     }
-    if ((nowMs - _lastInitAttemptMs) < config::NFC_INIT_RETRY_MS) {
-        return;
+
+    // Healthy: drive the non-blocking poll state machine.
+    switch (_poll.phase()) {
+    case NfcPollLogic::Phase::Idle:
+        if (_poll.tick(nowMs)) {
+            // Starts the transaction; waits for the ACK only (<=10ms).
+            if (_nfc.startReadPassiveTargetID(PN532_MIFARE_ISO14443A)) {
+                _poll.started(nowMs);
+            } else {
+                _poll.sendFailed(nowMs);
+            }
+        }
+        break;
+
+    case NfcPollLogic::Phase::WaitResponse: {
+        uint8_t uid[MAX_UID_LENGTH] = {0};
+        uint8_t uidLength = 0;
+        const int8_t result = _nfc.pollReadPassiveTargetID(uid, &uidLength);
+        if (result > 0) {
+            for (uint8_t i = 0; i < uidLength; ++i) {
+                _pendingUid[i] = uid[i];
+            }
+            _pendingUidLength = uidLength;
+            _hasPendingUid = true;
+            _poll.pollResult(1, nowMs);
+        } else if (result < 0) {
+            _poll.pollResult(-1, nowMs);
+        } else if (_poll.responseExpired(nowMs)) {
+            // Abandon the in-flight transaction and clear late bytes so the
+            // next poll cannot read a stale frame.
+            _hsu.drain();
+            _poll.aborted(nowMs);
+        }
+        break;
     }
-    _lastInitAttemptMs = nowMs;
-    _available = tryInit();
-    if (_available) {
-        Logger::println("[INIT] PN532 recovered. Card reading resumed.");
+
+    case NfcPollLogic::Phase::Cooldown:
+    default:
+        _poll.tick(nowMs);
+        break;
     }
 }
 
 bool NfcReader::available() const {
     return _available;
+}
+
+bool NfcReader::takeUid(uint8_t* uid, uint8_t* uidLength) {
+    if (!_hasPendingUid) {
+        return false;
+    }
+    for (uint8_t i = 0; i < _pendingUidLength; ++i) {
+        uid[i] = _pendingUid[i];
+    }
+    *uidLength = _pendingUidLength;
+    _hasPendingUid = false;
+    _pendingUidLength = 0;
+    return true;
 }
 
 bool NfcReader::readUid(uint8_t* uid, uint8_t* uidLength, uint16_t timeoutMs) {

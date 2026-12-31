@@ -78,6 +78,18 @@ int8_t PN532_HSU::writeCommand(const uint8_t *header, uint8_t hlen, const uint8_
     return readAckFrame();
 }
 
+int PN532_HSU::available()
+{
+    return _serial->available();
+}
+
+void PN532_HSU::drain()
+{
+    while (_serial->available()) {
+        _serial->read();
+    }
+}
+
 int16_t PN532_HSU::readResponse(uint8_t buf[], uint8_t len, uint16_t timeout)
 {
     uint8_t tmp[3];

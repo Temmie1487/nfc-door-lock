@@ -18,9 +18,6 @@ NfcReader nfc;
 DoorLockState lockState;
 AccessControl accessControl(authorizedCards, NUM_AUTHORIZED_CARDS);
 
-uint32_t lastNfcAttemptMs = 0;
-uint32_t nfcPollIntervalMs = config::NFC_RETRY_MS;
-
 void unlockDoor(const char* reason) {
     relay.unlock();
     lockState.triggerUnlock(millis());
@@ -47,24 +44,13 @@ void handleButton() {
 }
 
 void handleNfc() {
-    if (!nfc.available()) {
-        return;
-    }
-
-    const uint32_t now = millis();
-    if ((now - lastNfcAttemptMs) < nfcPollIntervalMs) {
-        return;
-    }
-    lastNfcAttemptMs = now;
-
+    // Throttling, response budget and cooldown live inside NfcReader; this
+    // only consumes a UID when one has been read.
     uint8_t uid[MAX_UID_LENGTH] = {0};
     uint8_t uidLength = 0;
-    if (!nfc.readUid(uid, &uidLength, config::NFC_READ_TIMEOUT_MS) || uidLength == 0) {
-        // No card: poll again soon, but never block the loop back-to-back.
-        nfcPollIntervalMs = config::NFC_RETRY_MS;
+    if (!nfc.takeUid(uid, &uidLength) || uidLength == 0) {
         return;
     }
-    nfcPollIntervalMs = config::NFC_COOLDOWN_MS;
 
     logUid(uid, uidLength);
 

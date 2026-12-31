@@ -12,6 +12,7 @@
 #include "../../src/config.h"
 #include "../../src/logic/access_control.h"
 #include "../../src/logic/door_lock_state.h"
+#include "../../src/logic/nfc_poll_logic.h"
 
 namespace {
 
@@ -219,6 +220,106 @@ void test_millis_wraparound() {
     check(m.lockRequested(), "close confirmation works across the wrap");
 }
 
+// ---- NFC poll phase machine ------------------------------------------------
+
+const NfcPollLogic::Timings kPollTimings{200, 120, 2000};
+
+void test_poll_waits_for_retry_interval() {
+    beginCase("a poll starts only after the retry interval");
+    NfcPollLogic p;
+    p.begin(kPollTimings, 0);
+    check(p.phase() == NfcPollLogic::Phase::Idle, "starts Idle");
+    check(!p.tick(199), "no poll before 200ms");
+    check(p.tick(200), "poll due at exactly 200ms");
+    check(!p.tick(201), "only one poll per interval");
+}
+
+void test_poll_success_enters_cooldown() {
+    beginCase("a successful read pauses polling for the cooldown");
+    NfcPollLogic p;
+    p.begin(kPollTimings, 0);
+    check(p.tick(200), "poll starts");
+    p.started(200);
+    check(p.phase() == NfcPollLogic::Phase::WaitResponse, "waiting for response");
+
+    p.pollResult(0, 250);
+    check(p.phase() == NfcPollLogic::Phase::WaitResponse, "still waiting while 0");
+
+    p.pollResult(1, 300);
+    check(p.phase() == NfcPollLogic::Phase::Cooldown, "cooldown after a UID");
+
+    check(!p.tick(2299), "no poll during cooldown");
+    check(p.phase() == NfcPollLogic::Phase::Cooldown, "still cooling down");
+    check(p.tick(2300), "poll resumes at the cooldown boundary");
+    check(p.phase() == NfcPollLogic::Phase::Idle, "back to Idle after cooldown");
+}
+
+void test_poll_no_card_retries_after_interval() {
+    beginCase("no card returns to Idle and retries after the interval");
+    NfcPollLogic p;
+    p.begin(kPollTimings, 0);
+    check(p.tick(200), "poll starts");
+    p.started(200);
+
+    p.pollResult(-1, 260);
+    check(p.phase() == NfcPollLogic::Phase::Idle, "Idle after no card");
+    check(!p.tick(459), "no retry before the interval");
+    check(p.tick(460), "retry after 200ms");
+}
+
+void test_poll_response_budget() {
+    beginCase("the response budget bounds one transaction");
+    NfcPollLogic p;
+    p.begin(kPollTimings, 0);
+    check(p.tick(200), "poll starts");
+    p.started(200);
+    check(!p.tick(250), "tick is inert while waiting for the response");
+
+    check(!p.responseExpired(319), "not expired at 119ms");
+    check(p.responseExpired(320), "expired at exactly 120ms");
+
+    // Aborting drains and returns to Idle with a fresh interval.
+    p.aborted(320);
+    check(p.phase() == NfcPollLogic::Phase::Idle, "Idle after abort");
+    check(!p.tick(519), "interval restarts from the abort time");
+    check(p.tick(520), "next poll after the interval");
+}
+
+void test_poll_send_failure_retries_later() {
+    beginCase("a poll whose command was not acknowledged retries later");
+    NfcPollLogic p;
+    p.begin(kPollTimings, 0);
+    check(p.tick(200), "poll due");
+    p.sendFailed(200);
+    check(p.phase() == NfcPollLogic::Phase::Idle, "stays Idle");
+    check(!p.tick(399), "no immediate retry");
+    check(p.tick(400), "retries after the interval");
+}
+
+void test_poll_results_ignored_outside_wait() {
+    beginCase("results are ignored outside WaitResponse");
+    NfcPollLogic p;
+    p.begin(kPollTimings, 0);
+    p.pollResult(1, 10);
+    check(p.phase() == NfcPollLogic::Phase::Idle, "Idle ignores a stray result");
+    p.sendFailed(10);
+    check(p.phase() == NfcPollLogic::Phase::Idle, "sendFailed keeps Idle");
+    check(!p.responseExpired(100000), "no budget outside WaitResponse");
+}
+
+void test_poll_across_millis_wraparound() {
+    beginCase("the poll timers survive the millis() wraparound");
+    NfcPollLogic p;
+    const uint32_t nearMax = 0xFFFFFFFFu - 100u;
+    p.begin(kPollTimings, nearMax);
+    check(p.tick(nearMax + 200u), "poll due after the wrap");
+    p.started(nearMax + 200u);
+    p.pollResult(1, nearMax + 260u);
+    check(!p.tick(nearMax + 2259u), "still cooling across the wrap");
+    check(p.phase() == NfcPollLogic::Phase::Cooldown, "phase stays Cooldown");
+    check(p.tick(nearMax + 2260u), "poll resumes across the wrap");
+}
+
 // ---- Access control --------------------------------------------------------
 
 const NFCCard kCards[] = {
@@ -286,6 +387,13 @@ int main() {
     test_rearm_restarts_safety_timeout();
     test_idle_and_locking_are_inert();
     test_millis_wraparound();
+    test_poll_waits_for_retry_interval();
+    test_poll_success_enters_cooldown();
+    test_poll_no_card_retries_after_interval();
+    test_poll_response_budget();
+    test_poll_send_failure_retries_later();
+    test_poll_results_ignored_outside_wait();
+    test_poll_across_millis_wraparound();
     test_authorized_cards();
     test_rejected_cards();
     test_empty_and_malformed_tables();
