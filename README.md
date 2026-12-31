@@ -213,7 +213,7 @@ const NFCCard authorizedCards[] = {
 bash test/desktop/run_tests.sh
 ```
 
-只需要本机有 `g++`（或设置 `CXX` 指向其他编译器）。当前 26 个用例、180 项断言，以 `-Wall -Wextra -Werror` 编译，覆盖：
+只需要本机有 `g++`（或设置 `CXX` 指向其他编译器）。当前 29 个用例、201 项断言，以 `-Wall -Wextra -Werror` 编译，覆盖：
 
 - 完整开锁流程：开锁 → 开门 → 关门 → 确认 2 秒 → 自动上锁
 - 门在确认期间反复弹开时，计时重新开始
@@ -224,6 +224,7 @@ bash test/desktop/run_tests.sh
 - 掉线检测：连续 5 次未应答判掉线、一次成功即清零计数、重新初始化清零、阈值设为 0 时不误判
 - 32 位 `millis()` 回绕（约 49.7 天）后计时依然正确
 - 4 / 7 / 10 字节 UID 授权，以及空指针、长度不符、空卡表等异常输入
+- 卡表自检：仅 4/7/10 长度合法，非法条目计数并忽略，空表/空指针不崩溃
 
 ## 常见问题
 
@@ -255,7 +256,7 @@ bash test/desktop/run_tests.sh
 
 - **运行中掉线检测** —— 已完成
 - **ESP32 循环看门狗** —— 已完成
-- 上电自检加强（卡表长度校验、空表显式告警）
+- **上电自检加强（卡表长度校验、空表显式告警）** —— 已完成
 - 刷卡失败节流（防穷举试探）
 - 按钮防误触（长按 / 双击才开锁）
 - GPIO13 外部下拉电阻（硬件，文档已注明）
@@ -487,7 +488,7 @@ The logic layer (state machine + poll phase machine + access control) has no Ard
 bash test/desktop/run_tests.sh
 ```
 
-Only a host `g++` is needed (or point `CXX` at another compiler). Currently 26 cases / 180 assertions, built with `-Wall -Wextra -Werror`, covering:
+Only a host `g++` is needed (or point `CXX` at another compiler). Currently 29 cases / 201 assertions, built with `-Wall -Wextra -Werror`, covering:
 
 - Full cycle: unlock → door opens → door closes → 2s confirmation → auto-lock
 - Close-confirmation timer restarting when the door bounces open again
@@ -498,6 +499,7 @@ Only a host `g++` is needed (or point `CXX` at another compiler). Currently 26 c
 - Link-loss detection: 5 consecutive un-ACKed polls report loss, one success clears the streak, `begin()` clears it, a zero threshold disables it
 - Correct timing across the 32-bit `millis()` wraparound (~49.7 days)
 - 4 / 7 / 10-byte UID authorization plus null pointers, length mismatches, empty and malformed tables
+- Card-table self-check: only 4/7/10 are legal, malformed entries are counted and ignored, empty/null tables are safe
 
 ### Troubleshooting
 

@@ -65,7 +65,7 @@ platformio run --target upload --upload-port COM5
 [INIT] PN532 OK. Firmware: 0x32010607
 [INIT] GPIO configured.
 [INIT] Door sensor: CLOSED
-[INIT] Authorized cards: 1
+[INIT] Authorized cards: 1 (valid 1, ignored 0)
 [INIT] Loop watchdog enabled (5s).
 [INIT] System ready.
 ```
@@ -73,6 +73,7 @@ platformio run --target upload --upload-port COM5
 - 若出现 `[ERROR] PN532 not detected! Check HSU wiring and mode switch.` 和随后一行
   `[INFO] Will retry every 5s; button unlock still works.`，说明启动时读卡器未就绪，固件会每 5 秒重试一次，修好接线即可自动恢复（无需复位）。
 - 若出现 `[INIT] Loop watchdog enabled (5s).`，说明看门狗已启用。
+- 卡表自检：`ignored` 若不是 0，紧跟其后会有 `[WARN] Card #i has invalid UID length L (must be 4, 7 or 10). Entry ignored.`；卡表为空会打印 `[WARN] Card whitelist is EMPTY. No card will unlock the door.`。这两种情况固件仍会正常启动，按钮开门照常可用。
 
 ### 5.2 运行中掉线检测验证
 
@@ -106,6 +107,8 @@ platformio run --target upload --upload-port COM5
 | `[ACTION] === UNLOCK === Relay ON (HIGH), reason: ...` | 开锁 |
 | `[ACTION] === LOCK === Relay OFF (LOW)` | 上锁 |
 | `[WARN] Door open over 60s, forced lock.` | 门开超过 60 秒强制落锁 |
+| `[WARN] Card #0 has invalid UID length 5 (must be 4, 7 or 10). Entry ignored.` | 卡表条目长度写错，已忽略 |
+| `[WARN] Card whitelist is EMPTY. No card will unlock the door.` | 授权卡表为空 |
 
 ## 6. 桌面单元测试
 
@@ -115,7 +118,7 @@ platformio run --target upload --upload-port COM5
 bash test/desktop/run_tests.sh
 ```
 
-当前覆盖 26 个用例 / 180 项断言，包括状态机全流程、超时边界、门反复弹开、轮询相位推进、掉线判定与 millis() 回绕。详细说明见 [test/README](../test/README)。
+当前覆盖 29 个用例 / 201 项断言，包括状态机全流程、超时边界、门反复弹开、轮询相位推进、掉线判定、卡表自检与 millis() 回绕。详细说明见 [test/README](../test/README)。
 
 ## 7. 常见问题
 

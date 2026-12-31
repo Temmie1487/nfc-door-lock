@@ -19,7 +19,7 @@ file using -std=c++11 -Wall -Wextra -Werror, then runs the resulting binary.
 Build output goes to .pio/desktop-tests/ (already ignored by git). Exit code is
 0 when every check passes, 1 otherwise.
 
-Current size: 26 cases / 180 assertions.
+Current size: 29 cases / 201 assertions.
 
 Why this works: src/logic never includes Arduino.h. The state machine receives
 timestamps and timing thresholds from its caller, the poll phase machine
@@ -43,6 +43,8 @@ What is covered
 - Timing across the 32-bit millis() wraparound (~49.7 days)
 - UID authorization for 4/7/10-byte cards, plus null pointers, length
   mismatches, oversized lengths, empty and malformed card tables
+- Card-table self-check: only 4/7/10 are legal lengths, malformed entries are
+  counted as ignored, null and empty tables are reported safely
 
 PlatformIO Unit Testing
 -----------------------
