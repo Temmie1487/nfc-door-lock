@@ -7,6 +7,7 @@
 #include "hardware/nfc.h"
 #include "hardware/relay.h"
 #include "logic/access_control.h"
+#include "logic/button_press_logic.h"
 #include "logic/door_lock_state.h"
 
 namespace {
@@ -16,6 +17,7 @@ Button button;
 DoorSensor doorSensor;
 NfcReader nfc;
 DoorLockState lockState;
+ButtonPressLogic buttonPress;
 AccessControl accessControl(authorizedCards, NUM_AUTHORIZED_CARDS);
 
 void unlockDoor(const char* reason) {
@@ -36,7 +38,12 @@ void logUid(const uint8_t* uid, uint8_t uidLength) {
 }
 
 void handleButton() {
-    if (!button.wasPressed()) {
+    // Sample every loop so the debounce window always tracks the real pin.
+    button.update();
+
+    // Require the debounced button to stay down for BUTTON_HOLD_MS: a finger
+    // brushing past, a loose wire or contact chatter no longer unlocks.
+    if (!buttonPress.update(button.isPressed(), millis())) {
         return;
     }
     Logger::println("[INPUT] Button pressed.");
@@ -101,6 +108,7 @@ void setup() {
     button.begin();
     doorSensor.begin();
     nfc.begin();
+    buttonPress.begin(config::BUTTON_HOLD_MS, millis());
 
     const DoorLockState::Timings timings{
         config::DOOR_CLOSE_CONFIRM_MS,

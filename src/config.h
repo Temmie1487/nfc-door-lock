@@ -25,6 +25,7 @@ constexpr uint32_t DOOR_CLOSE_CONFIRM_MS = 2000;  // door must stay closed this 
 constexpr uint32_t SAFE_TIMEOUT_MS = 10000;       // max unlocked time if the door never opens
 constexpr uint32_t MAX_DOOR_OPEN_MS = 60000;      // max energized time while the door stays open
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;
+constexpr uint32_t BUTTON_HOLD_MS = 150;          // button must stay down this long to count as a press
 constexpr uint32_t DOOR_DEBOUNCE_MS = 100;
 constexpr uint32_t NFC_COOLDOWN_MS = 2000;        // min interval between two successful card reads
 constexpr uint32_t NFC_RETRY_MS = 200;            // poll interval while no card is present

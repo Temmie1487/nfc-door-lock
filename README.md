@@ -48,7 +48,7 @@
 - 非阻塞读卡：轮询不阻塞主循环，无卡时按钮依旧即时响应
 - PN532 未就绪 / 运行中掉线：每 5 秒自动重试初始化，插回模块即可恢复
 - 硬件看门狗：主循环卡死超过 5 秒，芯片自动复位并回到上锁状态
-- 按钮与门磁均带软件消抖
+- 按钮与门磁均带软件消抖；按钮需按住 150ms 才开锁，防止手擦过或线松动误触发
 - 上电默认上锁（继电器 LOW），任何复位后都不会停在开锁状态
 
 ## 硬件接线
@@ -90,6 +90,7 @@ nfc-door-lock/
 │   └── logic/                     # 业务逻辑层（纯 C++，可在电脑上测试）
 │       ├── door_lock_state.cpp/h  # 门锁状态机（时间与阈值由外部注入）
 │       ├── nfc_poll_logic.cpp/h   # 非阻塞轮询的相位机（含发送失败计数）
+│       ├── button_press_logic.cpp/h # 按钮按住判定（按满阈值才触发一次）
 │       └── access_control.cpp/h   # 授权控制（卡表由外部注入）
 ├── test/
 │   ├── desktop/                   # 逻辑层单元测试（本机 g++ 运行，无需硬件）
@@ -113,7 +114,7 @@ nfc-door-lock/
 1. 系统启动 → 初始化各模块 → 启用循环看门狗 → 打印状态摘要
 2. 每轮主循环（约 10ms 一次）：
    - nfc.service()     推进读卡轮询 / 模块重试
-   - handleButton()    按钮按下 → 开锁
+   - handleButton()    按钮按下并按住满 150ms → 开锁
    - handleNfc()       取到 UID → 校验 → 授权则开锁，否则拒绝并打日志
    - handleLockState() 每轮采样门磁 → 推进门锁状态机 → 需要时落锁
 3. 解锁后状态机：
@@ -146,6 +147,7 @@ constexpr uint32_t DOOR_CLOSE_CONFIRM_MS = 2000;   // 关门确认时间
 constexpr uint32_t SAFE_TIMEOUT_MS = 10000;        // 安全超时
 constexpr uint32_t MAX_DOOR_OPEN_MS = 60000;       // 开门硬上限（超时强制落锁）
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;        // 按钮消抖
+constexpr uint32_t BUTTON_HOLD_MS = 150;           // 按住多久才算一次有效按键
 constexpr uint32_t DOOR_DEBOUNCE_MS = 100;         // 门磁消抖
 constexpr uint32_t NFC_COOLDOWN_MS = 2000;         // 读卡成功后的冷却时间
 constexpr uint32_t NFC_RETRY_MS = 200;             // 无卡时的轮询间隔
@@ -186,6 +188,12 @@ const NFCCard authorizedCards[] = {
 - 发起命令只等 ACK（≤ 10ms），数据帧靠 `available()` 门控后读取，不再阻塞主循环；超过 120ms 无响应就 `drain()` 清掉残留字节再回 `Idle`，避免延迟帧串到下一次读卡。
 - 发送命令连续拿不到 ACK 会累计 `consecutiveSendFailures()`，达到 `NFC_LOST_THRESHOLD`（5 次，约 1 秒）时 `sendFailed()` 返回 true，读卡器判为掉线。
 
+### 按钮按住判定（`logic/button_press_logic` + `hardware/button`）
+
+- `Button::update()` 每轮采样引脚并做 50ms 消抖，`isPressed()` 给出消抖后的电平。
+- `ButtonPressLogic` 再要求电平连续保持 `BUTTON_HOLD_MS`（150ms）才触发一次开锁：短于阈值不触发，一次按住只触发一次，松开后才允许下一次。
+- 判定只发生在逻辑层，时间戳由调用方注入，所以短按、长按、抖动、跨 `millis()` 回绕都能在电脑上测。
+
 ### 掉线检测与重试（`hardware/nfc`）
 
 - 判定掉线后：打印 `[ERROR] PN532 lost (no ACK). Retrying every 5s; button unlock still works.`，清空串口缓冲，把 `_available` 置 false，转入每 5 秒一次的重试初始化（`tryInit()`）；成功则打印 `[INIT] PN532 recovered. Card reading resumed.` 并重置相位机。
@@ -214,7 +222,7 @@ const NFCCard authorizedCards[] = {
 bash test/desktop/run_tests.sh
 ```
 
-只需要本机有 `g++`（或设置 `CXX` 指向其他编译器）。当前 29 个用例、201 项断言，以 `-Wall -Wextra -Werror` 编译，覆盖：
+只需要本机有 `g++`（或设置 `CXX` 指向其他编译器）。当前 36 个用例、230 项断言，以 `-Wall -Wextra -Werror` 编译，覆盖：
 
 - 完整开锁流程：开锁 → 开门 → 关门 → 确认 2 秒 → 自动上锁
 - 门在确认期间反复弹开时，计时重新开始
@@ -226,6 +234,7 @@ bash test/desktop/run_tests.sh
 - 32 位 `millis()` 回绕（约 49.7 天）后计时依然正确
 - 4 / 7 / 10 字节 UID 授权，以及空指针、长度不符、空卡表等异常输入
 - 卡表自检：仅 4/7/10 长度合法，非法条目计数并忽略，空表/空指针不崩溃
+- 按钮按住判定：短于阈值不触发、达到阈值只触发一次、松开后可再次触发、抖动不触发、跨 `millis()` 回绕
 
 ## 常见问题
 
@@ -263,8 +272,8 @@ bash test/desktop/run_tests.sh
 - **运行中掉线检测** —— 已完成
 - **ESP32 循环看门狗** —— 已完成
 - **上电自检加强（卡表长度校验、空表显式告警）** —— 已完成
-- 刷卡失败节流（防穷举试探）
-- 按钮防误触（长按 / 双击才开锁）
+- **按钮防误触（按住 150ms 才开锁）** —— 已完成
+- 刷卡失败节流（防穷举试探）—— 排在最后做，真机复现一次要等满 30 秒
 - GPIO13 外部下拉电阻（硬件，文档已注明）
 - WiFi 远程开锁、OLED 显示、密码开门、开锁记录存 SD 卡、手机 APP 管理
 
@@ -330,7 +339,7 @@ An ESP32-based smart door lock: a PN532 NFC module (HSU/UART mode) reads cards, 
 - Non-blocking card polling (button stays responsive while no card is present)
 - PN532 absent or lost at runtime: re-init retried every 5 seconds, recovers once reconnected
 - Hardware watchdog: a hung main loop (>5s) resets the chip and returns to the locked state
-- Debounced button and door sensor inputs
+- Debounced button and door sensor inputs; the button must be held 150ms to unlock, so a brush past or loose wire cannot trigger it
 - Locked by default on every boot/reset (relay LOW)
 
 ## Hardware Wiring
@@ -372,6 +381,7 @@ nfc-door-lock/
 │   └── logic/                     # Business logic (pure C++, desktop-testable)
 │       ├── door_lock_state.cpp/h  # State machine (time/thresholds injected)
 │       ├── nfc_poll_logic.cpp/h   # Non-blocking poll phase machine (with failure streaks)
+│       ├── button_press_logic.cpp/h # Button hold qualification (fires once per press)
 │       └── access_control.cpp/h   # Access control (card table injected)
 ├── test/
 │   ├── desktop/                   # Logic unit tests (host g++, no hardware needed)
@@ -395,7 +405,7 @@ nfc-door-lock/
 1. Boot → initialise modules → enable loop watchdog → print a status summary
 2. Every loop iteration (~10ms):
    - nfc.service()     advance card polling / module re-init
-   - handleButton()    press → unlock
+   - handleButton()    press held 150ms → unlock
    - handleNfc()       consume UID → check whitelist → unlock or log a denial
    - handleLockState() sample the door sensor → step the lock state machine → lock if due
 3. Post-unlock state machine:
@@ -428,6 +438,7 @@ constexpr uint32_t DOOR_CLOSE_CONFIRM_MS = 2000;   // Door close confirmation ti
 constexpr uint32_t SAFE_TIMEOUT_MS = 10000;        // Safety timeout
 constexpr uint32_t MAX_DOOR_OPEN_MS = 60000;       // Hard cap while the door stays open
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;        // Button debounce
+constexpr uint32_t BUTTON_HOLD_MS = 150;           // How long the button must stay down to count
 constexpr uint32_t DOOR_DEBOUNCE_MS = 100;         // Door sensor debounce
 constexpr uint32_t NFC_COOLDOWN_MS = 2000;         // Cooldown after a successful read
 constexpr uint32_t NFC_RETRY_MS = 200;             // Poll interval while no card present
@@ -468,6 +479,12 @@ const NFCCard authorizedCards[] = {
 - Issuing a command only waits for the ACK (≤10ms); the data frame is read after an `available()` gate, so the loop never blocks. If no response arrives within 120ms the caller drains stale bytes and returns to `Idle`.
 - Each un-ACKed send bumps `consecutiveSendFailures()`; at `NFC_LOST_THRESHOLD` (5, ~1s) `sendFailed()` returns true and the reader declares the link lost.
 
+### Button hold qualification (`logic/button_press_logic` + `hardware/button`)
+
+- `Button::update()` samples the pin every loop and debounces it for 50ms; `isPressed()` reports the debounced level.
+- `ButtonPressLogic` then requires that level to stay down for `BUTTON_HOLD_MS` (150ms) before it fires once: a shorter press never fires, one hold fires exactly once, and the button must be released before the next press.
+- The decision lives in the logic layer with an injected clock, so short presses, long holds, chatter and the `millis()` wraparound are all covered by desktop tests.
+
 ### Link loss and recovery (`hardware/nfc`)
 
 - On link loss: logs `[ERROR] PN532 lost (no ACK). Retrying every 5s; button unlock still works.`, drains the UART, sets `_available` false and enters the 5-second `tryInit()` retry path; on success it logs `[INIT] PN532 recovered. Card reading resumed.` and resets the phase machine.
@@ -496,7 +513,7 @@ The logic layer (state machine + poll phase machine + access control) has no Ard
 bash test/desktop/run_tests.sh
 ```
 
-Only a host `g++` is needed (or point `CXX` at another compiler). Currently 29 cases / 201 assertions, built with `-Wall -Wextra -Werror`, covering:
+Only a host `g++` is needed (or point `CXX` at another compiler). Currently 36 cases / 230 assertions, built with `-Wall -Wextra -Werror`, covering:
 
 - Full cycle: unlock → door opens → door closes → 2s confirmation → auto-lock
 - Close-confirmation timer restarting when the door bounces open again
@@ -508,6 +525,7 @@ Only a host `g++` is needed (or point `CXX` at another compiler). Currently 29 c
 - Correct timing across the 32-bit `millis()` wraparound (~49.7 days)
 - 4 / 7 / 10-byte UID authorization plus null pointers, length mismatches, empty and malformed tables
 - Card-table self-check: only 4/7/10 are legal, malformed entries are counted and ignored, empty/null tables are safe
+- Button hold qualification: a press shorter than the threshold never fires, a held press fires exactly once, releasing re-arms it, chatter never fires, and the timer survives the `millis()` wraparound
 
 ## Troubleshooting
 
@@ -545,8 +563,8 @@ See [Project Introduction · Roadmap](docs/项目介绍.md#九长期任务与路
 - **Runtime link-loss detection** — done
 - **ESP32 loop watchdog** — done
 - **Stronger boot self-check (card-table length validation, explicit empty-table warning)** — done
-- Swipe failure throttling (anti brute-force probing)
-- Button anti-mistouch (long press / double click to unlock)
+- **Button anti-mistouch (must hold 150ms to unlock)** — done
+- Swipe failure throttling (anti brute-force probing) — last on the list; reproducing it on hardware takes a full 30s wait
 - External pull-down resistor on GPIO13 (hardware; documented)
 - WiFi remote unlock, OLED status display, PIN entry, SD-card audit log, mobile app
 

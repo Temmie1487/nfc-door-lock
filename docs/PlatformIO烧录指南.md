@@ -118,7 +118,7 @@ platformio run --target upload --upload-port COM5
 bash test/desktop/run_tests.sh
 ```
 
-当前覆盖 29 个用例 / 201 项断言，包括状态机全流程、超时边界、门反复弹开、轮询相位推进、掉线判定、卡表自检与 millis() 回绕。详细说明见 [test/README](../test/README.md)。
+当前覆盖 36 个用例 / 230 项断言，包括状态机全流程、超时边界、门反复弹开、轮询相位推进、掉线判定、卡表自检与 millis() 回绕。详细说明见 [test/README](../test/README.md)。
 
 ## 7. 常见问题
 

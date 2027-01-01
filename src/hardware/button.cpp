@@ -8,7 +8,7 @@ void Button::begin() {
     _lastChangeTime = millis();
 }
 
-bool Button::wasPressed() {
+void Button::update() {
     const bool raw = digitalRead(config::BUTTON_PIN);
     const uint32_t now = millis();
 
@@ -19,12 +19,11 @@ bool Button::wasPressed() {
     }
 
     // Accept the new level only after it has been stable long enough.
-    if ((now - _lastChangeTime) >= config::BUTTON_DEBOUNCE_MS &&
-        _stableState != raw) {
-        const bool previous = _stableState;
+    if ((now - _lastChangeTime) >= config::BUTTON_DEBOUNCE_MS) {
         _stableState = raw;
-        return previous == HIGH && raw == LOW;  // falling edge = press
     }
+}
 
-    return false;
+bool Button::isPressed() const {
+    return _stableState == LOW;  // active low (INPUT_PULLUP)
 }

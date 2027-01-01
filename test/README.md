@@ -5,7 +5,7 @@
 ```text
 test/
 ├── desktop/                 逻辑层单元测试（本机编译器运行）
-│   ├── test_logic.cpp       状态机 + 轮询相位机 + 授权判定的测试用例
+│   ├── test_logic.cpp       状态机 + 轮询相位机 + 按钮判定 + 授权判定的测试用例
 │   └── run_tests.sh         编译并运行脚本（g++ / clang++，不依赖硬件）
 └── README                   本文件
 ```
@@ -20,7 +20,7 @@ bash test/desktop/run_tests.sh
 
 脚本用 `-std=c++11 -Wall -Wextra -Werror` 把 `src/logic/*.cpp` 与 `src/config.cpp` 和测试文件一起编译，然后运行生成的程序。构建产物放在 `.pio/desktop-tests/`（已在 `.gitignore` 中忽略）。全部断言通过时退出码为 0，否则为 1。
 
-当前规模：29 个用例 / 201 项断言。
+当前规模：36 个用例 / 230 项断言。
 
 ## 为什么能脱离硬件运行
 
@@ -39,6 +39,7 @@ bash test/desktop/run_tests.sh
 - 32 位 `millis()` 回绕（约 49.7 天）后的计时正确性
 - 4 / 7 / 10 字节 UID 的授权判定，以及空指针、长度不符、超长、空卡表与畸形容错
 - 卡表自检：仅 4/7/10 为合法长度，非法条目计入忽略数，空表与空指针安全返回
+- 按钮按住判定：短按不触发、按满阈值只触发一次、松开后才能再次触发、抖动不触发、跨 `millis()` 回绕、`begin()` 清状态
 
 ## PlatformIO 上机测试
 

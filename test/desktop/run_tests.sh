@@ -27,6 +27,7 @@ echo "Compiling logic tests with $CXX ..."
     "$PROJECT_ROOT/src/logic/door_lock_state.cpp" \
     "$PROJECT_ROOT/src/logic/access_control.cpp" \
     "$PROJECT_ROOT/src/logic/nfc_poll_logic.cpp" \
+    "$PROJECT_ROOT/src/logic/button_press_logic.cpp" \
     "$PROJECT_ROOT/src/config.cpp" \
     -o "$OUT_DIR/test_logic"
 

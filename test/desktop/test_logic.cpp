@@ -11,6 +11,7 @@
 
 #include "../../src/config.h"
 #include "../../src/logic/access_control.h"
+#include "../../src/logic/button_press_logic.h"
 #include "../../src/logic/door_lock_state.h"
 #include "../../src/logic/nfc_poll_logic.h"
 
@@ -500,6 +501,97 @@ void test_invalid_uid_length_never_matches() {
     check(!ac.isAuthorized(six, 5), "5-byte UID rejected");
 }
 
+// ---- Button press qualification --------------------------------------------
+
+void test_button_short_press_is_ignored() {
+    beginCase("a short press below the hold threshold never fires");
+    ButtonPressLogic b;
+    b.begin(150, 0);
+    check(!b.update(true, 0), "press starts, no fire yet");
+    check(!b.update(true, 100), "100ms hold, still below 150ms");
+    check(!b.update(true, 149), "149ms hold, still below threshold");
+    check(b.isHolding(), "still holding before the threshold");
+    check(!b.hasFired(), "has not fired");
+    check(!b.update(false, 150), "released before the threshold: no fire");
+}
+
+void test_button_long_press_fires_once() {
+    beginCase("a press held for the threshold fires exactly once");
+    ButtonPressLogic b;
+    b.begin(150, 0);
+    check(!b.update(true, 0), "press starts");
+    check(!b.update(true, 149), "one millisecond short");
+    check(b.update(true, 150), "fires at exactly the threshold");
+    check(b.hasFired(), "fired latch set");
+    check(!b.isHolding(), "no longer a pending press after firing");
+    check(!b.update(true, 151), "does not fire twice on the next tick");
+    check(!b.update(true, 5000), "never fires again while still held");
+}
+
+void test_button_release_rearms() {
+    beginCase("releasing re-arms the button for the next press");
+    ButtonPressLogic b;
+    b.begin(150, 0);
+    b.update(true, 0);
+    check(b.update(true, 150), "first press fires");
+    check(!b.update(false, 200), "release does not fire");
+    check(!b.isHolding(), "not holding after release");
+    check(!b.hasFired(), "fired latch cleared on release");
+    check(!b.update(true, 300), "second press starts, no fire yet");
+    check(b.update(true, 450), "second press fires after the threshold");
+}
+
+void test_button_long_hold_does_not_retrigger() {
+    beginCase("holding the button past the threshold unlocks only once");
+    ButtonPressLogic b;
+    b.begin(150, 0);
+    int fires = 0;
+    for (uint32_t t = 0; t <= 3000; t += 10) {
+        if (b.update(true, t)) {
+            ++fires;
+        }
+    }
+    check(fires == 1, "exactly one unlock from one continuous hold");
+}
+
+void test_button_chatter_never_fires() {
+    beginCase("contact chatter shorter than the threshold never fires");
+    ButtonPressLogic b;
+    b.begin(150, 0);
+    int fires = 0;
+    for (uint32_t t = 0; t < 1000; t += 10) {
+        // Bounce between pressed and released every 50ms.
+        const bool pressed = ((t / 50) % 2) == 0;
+        if (b.update(pressed, t)) {
+            ++fires;
+        }
+    }
+    check(fires == 0, "no unlock from chattering contacts");
+}
+
+void test_button_hold_across_millis_wraparound() {
+    beginCase("the hold timer survives the millis() wraparound");
+    const uint32_t base = 0xFFFFFF9Cu;  // wraps 100ms later
+    ButtonPressLogic b;
+    b.begin(150, base);
+    check(!b.update(true, base), "press starts just before the wrap");
+    check(!b.update(true, base + 100), "100ms later, still below threshold");
+    check(b.update(true, base + 150), "fires 150ms later across the wrap");
+}
+
+void test_button_begin_resets_state() {
+    beginCase("begin() clears a held press and the fired latch");
+    ButtonPressLogic b;
+    b.begin(150, 0);
+    b.update(true, 0);
+    check(b.update(true, 150), "fires before re-init");
+    b.begin(150, 1000);
+    check(!b.isHolding(), "not holding after re-init");
+    check(!b.hasFired(), "fired latch cleared by re-init");
+    check(!b.update(true, 1000), "a fresh press needs the full hold again");
+    check(b.update(true, 1150), "fires after the full hold post-init");
+}
+
 }  // namespace
 
 int main() {
@@ -532,6 +624,13 @@ int main() {
     test_valid_uid_lengths();
     test_inspect_card_table();
     test_invalid_uid_length_never_matches();
+    test_button_short_press_is_ignored();
+    test_button_long_press_fires_once();
+    test_button_release_rearms();
+    test_button_long_hold_does_not_retrigger();
+    test_button_chatter_never_fires();
+    test_button_hold_across_millis_wraparound();
+    test_button_begin_resets_state();
 
     std::printf("\n%d checks, %d failures\n", g_checks, g_failures);
     if (g_failures == 0) {
