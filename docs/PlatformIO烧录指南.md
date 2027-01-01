@@ -58,7 +58,7 @@ platformio run --target upload --upload-port COM5
 
 烧录/复位后应看到：
 
-```
+```text
 ========================================
   NFC Smart Door Lock System (HSU Mode)
 ========================================
@@ -79,13 +79,13 @@ platformio run --target upload --upload-port COM5
 
 拔掉 PN532 的 TX/RX 线（或断开供电）约 1 秒后，日志应打印：
 
-```
+```text
 [ERROR] PN532 lost (no ACK). Retrying every 5s; button unlock still works.
 ```
 
 把线插回（或恢复供电），5 秒内应看到：
 
-```
+```text
 [INIT] PN532 OK. Firmware: 0x32010607
 [INIT] PN532 recovered. Card reading resumed.
 ```
@@ -118,7 +118,7 @@ platformio run --target upload --upload-port COM5
 bash test/desktop/run_tests.sh
 ```
 
-当前覆盖 29 个用例 / 201 项断言，包括状态机全流程、超时边界、门反复弹开、轮询相位推进、掉线判定、卡表自检与 millis() 回绕。详细说明见 [test/README](../test/README)。
+当前覆盖 29 个用例 / 201 项断言，包括状态机全流程、超时边界、门反复弹开、轮询相位推进、掉线判定、卡表自检与 millis() 回绕。详细说明见 [test/README](../test/README.md)。
 
 ## 7. 常见问题
 

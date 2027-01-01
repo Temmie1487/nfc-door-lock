@@ -3,7 +3,7 @@
 [中文](#zhongwen) | [English](#english)
 
 <details>
-<summary><h2 id="zhongwen">📖 中文文档 (点击展开)</h2></summary>
+<summary><h2 id="zhongwen">中文文档（点击展开）</h2></summary>
 
 基于 ESP32 的智能门禁系统：PN532 NFC 模块（HSU/UART 模式）读卡，继电器驱动电磁锁，门磁传感器检测门状态并自动上锁。逻辑层纯 C++、可脱离硬件做单元测试；固件带硬件看门狗和 PN532 掉线自恢复。
 
@@ -18,23 +18,23 @@
 ### 安装与烧录
 
 1. 克隆本项目：
-```bash
-git clone https://github.com/Temmie1487/nfc-door-lock.git
-cd nfc-door-lock
-```
+   ```bash
+   git clone https://github.com/Temmie1487/nfc-door-lock.git
+   cd nfc-door-lock
+   ```
 
 2. 配置授权卡片 UID（`src/config.cpp`）：
-```cpp
-const NFCCard authorizedCards[] = {
-    {{0x71, 0xA1, 0x2A, 0x6D}, 4},   // 替换为你的卡片 UID，长度支持 4 / 7 / 10 字节
-};
-```
+   ```cpp
+   const NFCCard authorizedCards[] = {
+       {{0x71, 0xA1, 0x2A, 0x6D}, 4},   // 替换为你的卡片 UID，长度支持 4 / 7 / 10 字节
+   };
+   ```
 
 3. 编译并烧录：
-```bash
-platformio run
-platformio run --target upload
-```
+   ```bash
+   platformio run
+   platformio run --target upload
+   ```
 
 4. 查看串口日志（波特率：115200）
 
@@ -61,20 +61,21 @@ platformio run --target upload
 | PN532 RX | GPIO18 | ESP32 RX ← PN532 TXD（UART2） |
 | PN532 TX | GPIO19 | ESP32 TX → PN532 RXD（UART2） |
 
-> ⚠️ PN532 需设置为 HSU/UART 模式，TX/RX 需交叉连接
+> 注意：PN532 需设置为 HSU/UART 模式，TX/RX 需交叉连接。
 >
-> ⚠️ 建议在 GPIO13 与 GND 之间加一颗 10kΩ 下拉电阻：ESP32 复位/烧录期间引脚处于高阻态，外部下拉可防止继电器模块被误触发开锁。
+> 注意：建议在 GPIO13 与 GND 之间加一颗 10kΩ 下拉电阻。ESP32 复位/烧录期间引脚处于高阻态，外部下拉可防止继电器模块被误触发开锁。
 
 详细接线说明请查看 [硬件接线指南](docs/硬件接线指南.md)
 
 ## 项目结构
 
-```
+```text
 nfc-door-lock/
 ├── docs/                          # 文档
-│   ├── 硬件接线指南.md
+│   ├── 硬件接线指南.md            # 接线与供电
 │   ├── 项目介绍.md                # 系统设计、技术细节、长期任务
-│   └── PlatformIO烧录指南.md
+│   ├── PlatformIO烧录指南.md      # 编译与烧录
+│   └── 文档写作规范.md            # 文档写法约定
 ├── lib/                           # 项目本地库（LDF 自动编译）
 │   └── PN532/                     # PN532 NFC 驱动（HSU 模式，协议层 + 串口传输层）
 ├── src/
@@ -94,7 +95,7 @@ nfc-door-lock/
 │   ├── desktop/                   # 逻辑层单元测试（本机 g++ 运行，无需硬件）
 │   │   ├── test_logic.cpp
 │   │   └── run_tests.sh
-│   └── README                     # 测试说明
+│   └── README.md                  # 测试说明
 ├── platformio.ini                 # PlatformIO 配置
 ├── README.md
 └── LICENSE                        # Apache 2.0
@@ -108,7 +109,7 @@ nfc-door-lock/
 
 ## 系统工作流程
 
-```
+```text
 1. 系统启动 → 初始化各模块 → 启用循环看门狗 → 打印状态摘要
 2. 每轮主循环（约 10ms 一次）：
    - nfc.service()     推进读卡轮询 / 模块重试
@@ -200,7 +201,7 @@ const NFCCard authorizedCards[] = {
 ### 失败安全（fail-safe）
 
 - 上电/复位默认上锁：`Relay::begin()` 先 `digitalWrite(LOW)` 再设输出方向。
-- 所有等待都是「有限时间放弃」：轮询预算 120ms、ACK 10ms、固件探测 1s，最坏情况也不会无限占用主循环。
+- 所有等待都是“有限时间放弃”：轮询预算 120ms、ACK 10ms、固件探测 1s，最坏情况也不会无限占用主循环。
 - 门磁/按钮失效时：门磁一直报“开”→ 最多 60 秒强制落锁；门磁一直报“关”→ 10 秒安全超时落锁。
 
 更完整的架构说明、设计取舍、已知限制与长期任务清单见 [项目介绍](docs/项目介绍.md)。
@@ -229,23 +230,28 @@ bash test/desktop/run_tests.sh
 ## 常见问题
 
 ### NFC 无法识别
+
 - 检查 PN532 是否设置为 HSU 模式
 - 确认 TX/RX 交叉连接
 - 查看串口日志是否有 `[INIT] PN532 OK` 的固件版本信息
 - 若日志出现 `[ERROR] PN532 lost (no ACK)`，说明运行中模块失联，检查供电和杜邦线是否松动，插回后 5 秒内会自动恢复
 
 ### 设备莫名重启
+
 - 看门狗超时（5 秒卡死）会触发复位，属保护行为；串口会看到启动横幅与 `[INIT] Loop watchdog enabled (5s).`
 
 ### 授权失败
+
 - 通过串口日志获取卡片 UID
 - 更新 `src/config.cpp` 中的授权卡片列表
 
 ### 继电器动作异常
+
 - 检查继电器模块极性
-- 确认 GPIO13 输出电平；建议加 10kΩ 下拉电阻（见「硬件接线」）
+- 确认 GPIO13 输出电平；建议加 10kΩ 下拉电阻（见“硬件接线”）
 
 ### 烧录失败（Failed to connect to ESP32）
+
 - **原因 1：** PN532 连接在 GPIO16/17（UART0）会与烧录通信冲突
 - **原因 2：** PN532 的 TX/RX 接反了（正确接法：PN532 TXD→ESP32 RXD，PN532 RXD→ESP32 TXD）
 - **解决方案：** 检查 TX/RX 是否交叉连接；本项目默认已用 GPIO18/19（UART2），烧录前也可临时拔掉 TX/RX 线
@@ -267,7 +273,8 @@ bash test/desktop/run_tests.sh
 - [硬件接线指南](docs/硬件接线指南.md) - 详细接线说明
 - [项目介绍](docs/项目介绍.md) - 系统设计、技术细节与长期任务
 - [PlatformIO 烧录指南](docs/PlatformIO烧录指南.md) - 编译烧录步骤
-- [测试说明](test/README) - 桌面单元测试
+- [测试说明](test/README.md) - 桌面单元测试
+- [文档写作规范](docs/文档写作规范.md) - 文档写法约定与更新清单
 
 ## 许可证
 
@@ -278,42 +285,42 @@ bash test/desktop/run_tests.sh
 ---
 
 <details>
-<summary><h2 id="english">📖 English Documentation (Click to expand)</h2></summary>
+<summary><h2 id="english">English Documentation (Click to expand)</h2></summary>
 
-### Overview
+## Overview
 
 An ESP32-based smart door lock: a PN532 NFC module (HSU/UART mode) reads cards, a relay drives the electromagnetic lock, and a door sensor triggers automatic locking. The logic layer is pure C++ and unit-tested on a desktop; the firmware enables the hardware watchdog and auto-recovers from PN532 link loss.
 
-### Requirements
+## Requirements
 
 - VS Code + PlatformIO IDE extension
 - ESP32 DevKit board
 - PN532 NFC module (configured for HSU/UART mode)
 
-### Quick Start
+## Quick Start
 
 1. Clone the project:
-```bash
-git clone https://github.com/Temmie1487/nfc-door-lock.git
-cd nfc-door-lock
-```
+   ```bash
+   git clone https://github.com/Temmie1487/nfc-door-lock.git
+   cd nfc-door-lock
+   ```
 
 2. Configure authorized card UIDs (`src/config.cpp`):
-```cpp
-const NFCCard authorizedCards[] = {
-    {{0x71, 0xA1, 0x2A, 0x6D}, 4},   // Replace with your card UID (4 / 7 / 10 bytes)
-};
-```
+   ```cpp
+   const NFCCard authorizedCards[] = {
+       {{0x71, 0xA1, 0x2A, 0x6D}, 4},   // Replace with your card UID (4 / 7 / 10 bytes)
+   };
+   ```
 
 3. Build and upload:
-```bash
-platformio run
-platformio run --target upload
-```
+   ```bash
+   platformio run
+   platformio run --target upload
+   ```
 
 4. Monitor serial output (baud rate: 115200)
 
-### Features
+## Features
 
 - NFC card reading and authorization (4 / 7 / 10-byte UIDs may be mixed)
 - Physical button unlock
@@ -326,7 +333,7 @@ platformio run --target upload
 - Debounced button and door sensor inputs
 - Locked by default on every boot/reset (relay LOW)
 
-### Hardware Wiring
+## Hardware Wiring
 
 | Module | ESP32 Pin | Description |
 | --- | --- | --- |
@@ -336,20 +343,21 @@ platformio run --target upload
 | PN532 RX | GPIO18 | ESP32 RX ← PN532 TXD (UART2) |
 | PN532 TX | GPIO19 | ESP32 TX → PN532 RXD (UART2) |
 
-> ⚠️ PN532 must be configured for HSU/UART mode; TX/RX must be cross-connected
+> Note: PN532 must be configured for HSU/UART mode; TX/RX must be cross-connected.
 >
-> ⚠️ A 10kΩ pull-down resistor from GPIO13 to GND is recommended: during reset/flashing the pin is high-impedance and the relay module could otherwise be triggered into unlocking.
+> Note: A 10kΩ pull-down resistor from GPIO13 to GND is recommended. During reset/flashing the pin is high-impedance and the relay module could otherwise be triggered into unlocking.
 
 For detailed wiring instructions, see [Hardware Wiring Guide](docs/硬件接线指南.md)
 
-### Project Structure
+## Project Structure
 
-```
+```text
 nfc-door-lock/
 ├── docs/                          # Documentation
-│   ├── 硬件接线指南.md
+│   ├── 硬件接线指南.md            # Wiring and power
 │   ├── 项目介绍.md                # System design, tech details, roadmap
-│   └── PlatformIO烧录指南.md
+│   ├── PlatformIO烧录指南.md      # Build and upload
+│   └── 文档写作规范.md            # Documentation conventions
 ├── lib/                           # Project-local library (auto-built by LDF)
 │   └── PN532/                     # PN532 NFC driver (HSU mode: protocol + UART transport)
 ├── src/
@@ -369,7 +377,7 @@ nfc-door-lock/
 │   ├── desktop/                   # Logic unit tests (host g++, no hardware needed)
 │   │   ├── test_logic.cpp
 │   │   └── run_tests.sh
-│   └── README                     # Test notes
+│   └── README.md                  # Test notes
 ├── platformio.ini                 # PlatformIO config
 ├── README.md
 └── LICENSE                        # Apache 2.0
@@ -381,9 +389,9 @@ nfc-door-lock/
 - `hardware/` owns every GPIO, serial and Arduino API call.
 - `main.cpp` only orchestrates: read inputs → ask the logic layer → drive the relay.
 
-### System Workflow
+## System Workflow
 
-```
+```text
 1. Boot → initialise modules → enable loop watchdog → print a status summary
 2. Every loop iteration (~10ms):
    - nfc.service()     advance card polling / module re-init
@@ -401,7 +409,7 @@ nfc-door-lock/
 
 Card polling never blocks the loop: a poll is issued every 200ms, abandoned after a 120ms response budget (stale serial bytes are drained), followed by a 2-second cooldown after a successful read. If the PN532 is not ready, the init sequence is retried every 5 seconds; 5 consecutive un-ACKed polls (~1s) at runtime also declare the module lost and enter the same retry path, so it recovers once reconnected. A hung main loop (>5s) trips the hardware watchdog; the chip resets and the relay is driven LOW again, returning to the locked state.
 
-### Configuration
+## Configuration
 
 Pin and timing values live in `src/config.h` as `constexpr` constants inside the `config` namespace (no Arduino dependency); the authorized card list lives in `src/config.cpp`:
 
@@ -444,9 +452,9 @@ const NFCCard authorizedCards[] = {
 };
 ```
 
-### Technical Details
+## Technical Details
 
-**Lock state machine (`logic/door_lock_state`)**
+### Lock state machine (`logic/door_lock_state`)
 
 `Idle → (triggerUnlock) → Unlocked → (door opens) → DoorOpened → (door closed) → DoorClosedConfirm → (2s) → Locking → (reset) → Idle`
 
@@ -454,25 +462,25 @@ const NFCCard authorizedCards[] = {
 - `DoorOpened` for more than `MAX_DOOR_OPEN_MS` (60s) → forced lock, `openTimedOut()` set, log line `[WARN] Door open over 60s, forced lock.`.
 - All time checks use unsigned `(now - start) >= threshold`, so the 32-bit `millis()` wrap (~49.7 days) cannot break them.
 
-**Non-blocking polling (`logic/nfc_poll_logic` + `hardware/nfc`)**
+### Non-blocking polling (`logic/nfc_poll_logic` + `hardware/nfc`)
 
 - `NfcPollLogic` is a pure phase machine: `Idle` (wait for the next poll) → `WaitResponse` (command sent, 120ms budget) → `Cooldown` (2s after a successful read).
 - Issuing a command only waits for the ACK (≤10ms); the data frame is read after an `available()` gate, so the loop never blocks. If no response arrives within 120ms the caller drains stale bytes and returns to `Idle`.
 - Each un-ACKed send bumps `consecutiveSendFailures()`; at `NFC_LOST_THRESHOLD` (5, ~1s) `sendFailed()` returns true and the reader declares the link lost.
 
-**Link loss and recovery (`hardware/nfc`)**
+### Link loss and recovery (`hardware/nfc`)
 
 - On link loss: logs `[ERROR] PN532 lost (no ACK). Retrying every 5s; button unlock still works.`, drains the UART, sets `_available` false and enters the 5-second `tryInit()` retry path; on success it logs `[INIT] PN532 recovered. Card reading resumed.` and resets the phase machine.
 - Button unlock never depends on NFC, so the rest of the lock keeps working while the module is offline.
 
-**Watchdog (`main.cpp`)**
+### Watchdog (`main.cpp`)
 
 - `setup()` calls `enableLoopWDT()`. The ESP32 Arduino core's `loopTask` calls `esp_task_wdt_reset()` once per iteration only when that flag is set — it is off by default in the core, hence the explicit call.
 - SDK defaults: `CONFIG_ESP_TASK_WDT_TIMEOUT_S=5`, `CONFIG_ESP_TASK_WDT_PANIC=y` (reset on timeout).
 - Worst-case single iteration is ~1s (the PN532 firmware probe's `readResponse(..., 1000)` fallback timeout), comfortably inside 5s.
 - After a reset, `setup()` runs again and `Relay::begin()` drives GPIO13 LOW — fail-safe to locked.
 
-**Fail-safe**
+### Fail-safe
 
 - Locked by default on boot/reset: `Relay::begin()` writes LOW before switching the pin to output.
 - Every wait is bounded: 120ms response budget, 10ms ACK window, 1s firmware probe — the loop can never hang indefinitely.
@@ -480,7 +488,7 @@ const NFCCard authorizedCards[] = {
 
 See [Project Introduction](docs/项目介绍.md) (Chinese) for the full architecture, design trade-offs, known limitations and roadmap.
 
-### Unit Tests
+## Unit Tests
 
 The logic layer (state machine + poll phase machine + access control) has no Arduino dependency, so it can be compiled and tested on a desktop — no hardware, no network required:
 
@@ -501,50 +509,56 @@ Only a host `g++` is needed (or point `CXX` at another compiler). Currently 29 c
 - 4 / 7 / 10-byte UID authorization plus null pointers, length mismatches, empty and malformed tables
 - Card-table self-check: only 4/7/10 are legal, malformed entries are counted and ignored, empty/null tables are safe
 
-### Troubleshooting
+## Troubleshooting
 
-#### NFC not recognized
+### NFC not recognized
+
 - Check that PN532 is in HSU mode
 - Confirm TX/RX are cross-connected
 - Look for `[INIT] PN532 OK` with a firmware version in the serial log
 - If `[ERROR] PN532 lost (no ACK)` appears, the module dropped out at runtime: check its power and jumper wires; it recovers within 5 seconds of being reconnected
 
-#### Unexpected reboots
+### Unexpected reboots
+
 - A 5-second hang trips the watchdog on purpose; the boot banner and `[INIT] Loop watchdog enabled (5s).` follow in the serial log
 
-#### Authorization failed
+### Authorization failed
+
 - Read the card UID from the serial log
 - Add it to `src/config.cpp`
 
-#### Relay malfunction
+### Relay malfunction
+
 - Check relay module polarity
 - Verify GPIO13 output level; a 10kΩ pull-down resistor is recommended (see "Hardware Wiring")
 
-#### Upload Failed (Failed to connect to ESP32)
+### Upload Failed (Failed to connect to ESP32)
+
 - **Cause 1:** PN532 wired to GPIO16/17 (UART0) conflicts with the uploader
 - **Cause 2:** PN532 TX/RX swapped (correct: PN532 TXD→ESP32 RXD, PN532 RXD→ESP32 TXD)
 - **Fix:** cross-connect TX/RX; this project defaults to GPIO18/19 (UART2). Pull the TX/RX wires while flashing if needed
 
-### Roadmap
+## Roadmap
 
 See [Project Introduction · Roadmap](docs/项目介绍.md#九长期任务与路线图) (Chinese):
 
 - **Runtime link-loss detection** — done
 - **ESP32 loop watchdog** — done
-- Stronger boot self-check (card-table length validation, explicit empty-table warning)
+- **Stronger boot self-check (card-table length validation, explicit empty-table warning)** — done
 - Swipe failure throttling (anti brute-force probing)
 - Button anti-mistouch (long press / double click to unlock)
 - External pull-down resistor on GPIO13 (hardware; documented)
 - WiFi remote unlock, OLED status display, PIN entry, SD-card audit log, mobile app
 
-### Documentation
+## Documentation
 
 - [Hardware Wiring Guide](docs/硬件接线指南.md) - Detailed wiring instructions
 - [Project Introduction](docs/项目介绍.md) - System design, tech details and roadmap
 - [PlatformIO Upload Guide](docs/PlatformIO烧录指南.md) - Build and upload steps
-- [Test Notes](test/README) - Desktop unit tests
+- [Test Notes](test/README.md) - Desktop unit tests
+- [Documentation Style Guide](docs/文档写作规范.md) - Writing conventions and update checklist (Chinese)
 
-### License
+## License
 
 This project is licensed under the [Apache License 2.0](LICENSE).
 
